@@ -1,0 +1,284 @@
+{
+  "$defs": {
+    "Finding": {
+      "additionalProperties": false,
+      "description": "Unified Finding Schema emitted by static and semantic security scanners.",
+      "properties": {
+        "finding_id": {
+          "description": "Unique identifier for the finding.",
+          "minLength": 1,
+          "title": "Finding Id",
+          "type": "string"
+        },
+        "category": {
+          "description": "Finding category (e.g., injection, secret_exposure, dependency_hallucination, ssrf).",
+          "minLength": 1,
+          "title": "Category",
+          "type": "string"
+        },
+        "cwe": {
+          "anyOf": [
+            {
+              "pattern": "^CWE-\\d+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Common Weakness Enumeration identifier, when applicable (e.g., CWE-89).",
+          "title": "Cwe"
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity",
+          "description": "Severity rating: LOW, MEDIUM, HIGH, or CRITICAL."
+        },
+        "source_file": {
+          "description": "Repository-relative path to the affected source file.",
+          "minLength": 1,
+          "title": "Source File",
+          "type": "string"
+        },
+        "line_range": {
+          "$ref": "#/$defs/LineRange",
+          "description": "1-indexed inclusive line range in source_file."
+        },
+        "evidence": {
+          "description": "Concrete code snippet, trace, or artifact demonstrating the issue.",
+          "minLength": 1,
+          "title": "Evidence",
+          "type": "string"
+        },
+        "remediation_strategy": {
+          "description": "Actionable technical remediation guidance.",
+          "minLength": 1,
+          "title": "Remediation Strategy",
+          "type": "string"
+        },
+        "fix_prompt": {
+          "description": "Ready-to-use prompt an engineer can paste into an AI coding assistant to fix the finding.",
+          "minLength": 1,
+          "title": "Fix Prompt",
+          "type": "string"
+        }
+      },
+      "required": [
+        "category",
+        "severity",
+        "source_file",
+        "line_range",
+        "evidence",
+        "remediation_strategy",
+        "fix_prompt"
+      ],
+      "title": "Finding",
+      "type": "object"
+    },
+    "LineRange": {
+      "additionalProperties": false,
+      "description": "1-indexed inclusive source line range.",
+      "properties": {
+        "start": {
+          "description": "1-indexed inclusive starting line number.",
+          "minimum": 1,
+          "title": "Start",
+          "type": "integer"
+        },
+        "end": {
+          "description": "1-indexed inclusive ending line number.",
+          "minimum": 1,
+          "title": "End",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "start",
+        "end"
+      ],
+      "title": "LineRange",
+      "type": "object"
+    },
+    "ProductUniquenessReport": {
+      "additionalProperties": false,
+      "description": "Top-level Product & Uniqueness Report section of a ScanReport.\n\nStrictly isolated from SecurityAuditReport so product/UX evaluations\nnever mix with vulnerability findings.",
+      "properties": {
+        "uniqueness_score": {
+          "anyOf": [
+            {
+              "maximum": 100.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Estimated product differentiation score from 0 (generic boilerplate) to 100 (highly original).",
+          "title": "Uniqueness Score"
+        },
+        "ux_quality_score": {
+          "anyOf": [
+            {
+              "maximum": 100.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Overall UX and product polish score from 0 to 100.",
+          "title": "Ux Quality Score"
+        },
+        "summary": {
+          "default": "",
+          "description": "Executive summary of product originality and UX quality.",
+          "title": "Summary",
+          "type": "string"
+        },
+        "template_similarity_notes": {
+          "description": "Observations on generic AI/template patterns detected across the app.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Template Similarity Notes",
+          "type": "array"
+        },
+        "ux_observations": {
+          "description": "Usability, accessibility, and interaction quality observations.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Ux Observations",
+          "type": "array"
+        },
+        "differentiation_recommendations": {
+          "description": "Concrete suggestions to improve product uniqueness and user value.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Differentiation Recommendations",
+          "type": "array"
+        }
+      },
+      "title": "ProductUniquenessReport",
+      "type": "object"
+    },
+    "ScanStatus": {
+      "description": "Lifecycle status of a VibeGuard scan job.",
+      "enum": [
+        "PENDING",
+        "RUNNING",
+        "COMPLETED",
+        "FAILED"
+      ],
+      "title": "ScanStatus",
+      "type": "string"
+    },
+    "SecurityAuditReport": {
+      "additionalProperties": false,
+      "description": "Top-level Security Audit section of a ScanReport.",
+      "properties": {
+        "overall_risk_score": {
+          "anyOf": [
+            {
+              "maximum": 100.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Aggregate security risk score from 0 (lowest risk) to 100 (highest risk).",
+          "title": "Overall Risk Score"
+        },
+        "summary": {
+          "default": "",
+          "description": "Executive summary of the security posture.",
+          "title": "Summary",
+          "type": "string"
+        },
+        "findings": {
+          "description": "Unified security findings from static and semantic scanners.",
+          "items": {
+            "$ref": "#/$defs/Finding"
+          },
+          "title": "Findings",
+          "type": "array"
+        }
+      },
+      "title": "SecurityAuditReport",
+      "type": "object"
+    },
+    "Severity": {
+      "description": "Normalized severity levels for security findings.",
+      "enum": [
+        "LOW",
+        "MEDIUM",
+        "HIGH",
+        "CRITICAL"
+      ],
+      "title": "Severity",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Top-level scan report with strictly separated Security Audit and Product & Uniqueness objects.",
+  "properties": {
+    "scan_id": {
+      "description": "Unique identifier for the scan execution.",
+      "minLength": 1,
+      "title": "Scan Id",
+      "type": "string"
+    },
+    "target": {
+      "description": "Target repository or application URL scanned.",
+      "minLength": 1,
+      "title": "Target",
+      "type": "string"
+    },
+    "status": {
+      "$ref": "#/$defs/ScanStatus",
+      "default": "PENDING",
+      "description": "Current lifecycle status of the scan."
+    },
+    "created_at": {
+      "description": "UTC timestamp when the scan was created.",
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+    },
+    "completed_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "UTC timestamp when the scan finished, if completed or failed.",
+      "title": "Completed At"
+    },
+    "security_audit": {
+      "$ref": "#/$defs/SecurityAuditReport",
+      "description": "Dedicated Security Audit object containing vulnerability findings."
+    },
+    "product_uniqueness_report": {
+      "$ref": "#/$defs/ProductUniquenessReport",
+      "description": "Dedicated Product & Uniqueness Report object containing originality and UX analysis."
+    }
+  },
+  "required": [
+    "target"
+  ],
+  "title": "ScanReport",
+  "type": "object"
+}

@@ -1,0 +1,112 @@
+{
+  "$defs": {
+    "LineRange": {
+      "additionalProperties": false,
+      "description": "1-indexed inclusive source line range.",
+      "properties": {
+        "start": {
+          "description": "1-indexed inclusive starting line number.",
+          "minimum": 1,
+          "title": "Start",
+          "type": "integer"
+        },
+        "end": {
+          "description": "1-indexed inclusive ending line number.",
+          "minimum": 1,
+          "title": "End",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "start",
+        "end"
+      ],
+      "title": "LineRange",
+      "type": "object"
+    },
+    "Severity": {
+      "description": "Normalized severity levels for security findings.",
+      "enum": [
+        "LOW",
+        "MEDIUM",
+        "HIGH",
+        "CRITICAL"
+      ],
+      "title": "Severity",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Unified Finding Schema emitted by static and semantic security scanners.",
+  "properties": {
+    "finding_id": {
+      "description": "Unique identifier for the finding.",
+      "minLength": 1,
+      "title": "Finding Id",
+      "type": "string"
+    },
+    "category": {
+      "description": "Finding category (e.g., injection, secret_exposure, dependency_hallucination, ssrf).",
+      "minLength": 1,
+      "title": "Category",
+      "type": "string"
+    },
+    "cwe": {
+      "anyOf": [
+        {
+          "pattern": "^CWE-\\d+$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Common Weakness Enumeration identifier, when applicable (e.g., CWE-89).",
+      "title": "Cwe"
+    },
+    "severity": {
+      "$ref": "#/$defs/Severity",
+      "description": "Severity rating: LOW, MEDIUM, HIGH, or CRITICAL."
+    },
+    "source_file": {
+      "description": "Repository-relative path to the affected source file.",
+      "minLength": 1,
+      "title": "Source File",
+      "type": "string"
+    },
+    "line_range": {
+      "$ref": "#/$defs/LineRange",
+      "description": "1-indexed inclusive line range in source_file."
+    },
+    "evidence": {
+      "description": "Concrete code snippet, trace, or artifact demonstrating the issue.",
+      "minLength": 1,
+      "title": "Evidence",
+      "type": "string"
+    },
+    "remediation_strategy": {
+      "description": "Actionable technical remediation guidance.",
+      "minLength": 1,
+      "title": "Remediation Strategy",
+      "type": "string"
+    },
+    "fix_prompt": {
+      "description": "Ready-to-use prompt an engineer can paste into an AI coding assistant to fix the finding.",
+      "minLength": 1,
+      "title": "Fix Prompt",
+      "type": "string"
+    }
+  },
+  "required": [
+    "category",
+    "severity",
+    "source_file",
+    "line_range",
+    "evidence",
+    "remediation_strategy",
+    "fix_prompt"
+  ],
+  "title": "Finding",
+  "type": "object"
+}
