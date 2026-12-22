@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "vibeguard-scanner-semantic"
+version = "0.1.0"
+description = "Semantic LLM security auditor and product uniqueness/UX analyzer"
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic>=2.7.0,<3.0.0",
+    "httpx>=0.27.0,<1.0.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["scanner_semantic*"]
