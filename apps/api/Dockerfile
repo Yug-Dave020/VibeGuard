@@ -10,6 +10,8 @@ COPY apps/api/requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r /app/requirements.txt
 
 COPY shared /app/shared
+COPY services/scanner-static/scanner_static /app/scanner_static
+COPY apps/api/security /app/security
 COPY apps/api/app /app/app
 
 EXPOSE 8000

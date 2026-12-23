@@ -2,31 +2,79 @@
 
 from __future__ import annotations
 
-from typing import Any
+from datetime import UTC, datetime
+from typing import Any, ClassVar
 
+import httpx
 from arq.connections import RedisSettings
+from redis.asyncio import Redis
+from security.ssrf import SSRFBlockedError
 
 from app.config import settings
+from app.scanner.url_scanner import run_live_url_scan
+from app.sse import mark_scan_failed, publish_scan_event, save_scan_report
+from shared.schemas.finding import ScanStatus
 
 
-async def ping_job(ctx: dict[str, Any]) -> dict[str, str]:
-    """Minimal no-op job to confirm worker connectivity."""
-    return {"status": "ok", "worker": "vibeguard-worker"}
+async def run_url_scan_job(ctx: dict[str, Any], job_id: str, target_url: str) -> dict[str, Any]:
+    """Execute Mode A Live URL Scan and publish SSE progress + final ScanReport to Redis."""
+    redis: Redis = ctx["redis"]
+    ttl = settings.scan_ttl_seconds
+
+    async def _on_progress(step: str, progress: int, message: str) -> None:
+        await publish_scan_event(
+            redis,
+            job_id,
+            event_name="progress",
+            data={
+                "job_id": job_id,
+                "status": ScanStatus.RUNNING.value,
+                "step": step,
+                "progress": progress,
+                "message": message,
+                "timestamp": datetime.now(UTC).isoformat(),
+            },
+            ttl_seconds=ttl,
+        )
+
+    try:
+        report = await run_live_url_scan(target_url, scan_id=job_id, on_progress=_on_progress)
+    except SSRFBlockedError as exc:
+        await mark_scan_failed(redis, job_id, f"SSRF Guard blocked target: {exc}", ttl_seconds=ttl)
+        return {"job_id": job_id, "status": ScanStatus.FAILED.value, "error": str(exc)}
+    except httpx.HTTPError as exc:
+        await mark_scan_failed(redis, job_id, f"Target request failed: {exc}", ttl_seconds=ttl)
+        return {"job_id": job_id, "status": ScanStatus.FAILED.value, "error": str(exc)}
+    # Ensure any unexpected worker failure emits a terminal SSE error so clients do not hang.
+    except Exception as exc:  # noqa: BLE001
+        await mark_scan_failed(redis, job_id, f"Unexpected scan error: {exc}", ttl_seconds=ttl)
+        return {"job_id": job_id, "status": ScanStatus.FAILED.value, "error": str(exc)}
+
+    await save_scan_report(redis, job_id, report, ttl_seconds=ttl)
+    return {
+        "job_id": job_id,
+        "status": report.status.value,
+        "grade": report.security_audit.grade.value if report.security_audit.grade else None,
+        "findings": len(report.security_audit.findings),
+    }
 
 
 async def startup(ctx: dict[str, Any]) -> None:
-    """Worker startup hook."""
     ctx["app_env"] = settings.app_env
+    ctx["redis"] = Redis.from_url(settings.redis_url, decode_responses=True)
 
 
 async def shutdown(ctx: dict[str, Any]) -> None:
-    """Worker shutdown hook."""
+    redis: Redis | None = ctx.get("redis")
+    if redis is not None:
+        await redis.aclose()
 
 
 class WorkerSettings:
     """ARQ worker configuration loaded via `arq app.worker.WorkerSettings`."""
 
-    functions = [ping_job]
+    functions: ClassVar[list[Any]] = [run_url_scan_job]
     on_startup = startup
     on_shutdown = shutdown
     redis_settings = RedisSettings.from_dsn(settings.redis_url)
+    job_timeout = 120
