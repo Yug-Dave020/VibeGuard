@@ -46,7 +46,7 @@
       "type": "string"
     },
     "category": {
-      "description": "Finding category (e.g., injection, secret_exposure, dependency_hallucination, ssrf).",
+      "description": "Finding category (e.g., http_posture, secret_exposure, exposed_endpoint, injection).",
       "minLength": 1,
       "title": "Category",
       "type": "string"
@@ -70,7 +70,7 @@
       "description": "Severity rating: LOW, MEDIUM, HIGH, or CRITICAL."
     },
     "source_file": {
-      "description": "Repository-relative path to the affected source file.",
+      "description": "Repository-relative path or URL resource where the finding was observed.",
       "minLength": 1,
       "title": "Source File",
       "type": "string"
@@ -80,7 +80,7 @@
       "description": "1-indexed inclusive line range in source_file."
     },
     "evidence": {
-      "description": "Concrete code snippet, trace, or artifact demonstrating the issue.",
+      "description": "Concrete code snippet, header value, or redacted artifact demonstrating the issue.",
       "minLength": 1,
       "title": "Evidence",
       "type": "string"

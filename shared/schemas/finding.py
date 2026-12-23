@@ -6,9 +6,8 @@ separated as distinct top-level objects on ScanReport.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import Enum
-from typing import Optional
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -21,6 +20,16 @@ class Severity(str, Enum):
     MEDIUM = "MEDIUM"
     HIGH = "HIGH"
     CRITICAL = "CRITICAL"
+
+
+class SecurityGrade(str, Enum):
+    """Letter grade derived from the 0-100 security score."""
+
+    A = "A"
+    B = "B"
+    C = "C"
+    D = "D"
+    F = "F"
 
 
 class ScanStatus(str, Enum):
@@ -60,9 +69,9 @@ class Finding(BaseModel):
     category: str = Field(
         ...,
         min_length=1,
-        description="Finding category (e.g., injection, secret_exposure, dependency_hallucination, ssrf).",
+        description="Finding category (e.g., http_posture, secret_exposure, exposed_endpoint, injection).",
     )
-    cwe: Optional[str] = Field(
+    cwe: str | None = Field(
         default=None,
         pattern=r"^CWE-\d+$",
         description="Common Weakness Enumeration identifier, when applicable (e.g., CWE-89).",
@@ -74,7 +83,7 @@ class Finding(BaseModel):
     source_file: str = Field(
         ...,
         min_length=1,
-        description="Repository-relative path to the affected source file.",
+        description="Repository-relative path or URL resource where the finding was observed.",
     )
     line_range: LineRange = Field(
         ...,
@@ -83,7 +92,7 @@ class Finding(BaseModel):
     evidence: str = Field(
         ...,
         min_length=1,
-        description="Concrete code snippet, trace, or artifact demonstrating the issue.",
+        description="Concrete code snippet, header value, or redacted artifact demonstrating the issue.",
     )
     remediation_strategy: str = Field(
         ...,
@@ -102,11 +111,21 @@ class SecurityAuditReport(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    overall_risk_score: Optional[float] = Field(
+    overall_risk_score: float | None = Field(
         default=None,
         ge=0.0,
         le=100.0,
         description="Aggregate security risk score from 0 (lowest risk) to 100 (highest risk).",
+    )
+    security_score: float | None = Field(
+        default=None,
+        ge=0.0,
+        le=100.0,
+        description="Aggregate security posture score from 0 (worst) to 100 (best).",
+    )
+    grade: SecurityGrade | None = Field(
+        default=None,
+        description="Overall security letter grade (A-F) derived from security_score.",
     )
     summary: str = Field(
         default="",
@@ -127,13 +146,13 @@ class ProductUniquenessReport(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    uniqueness_score: Optional[float] = Field(
+    uniqueness_score: float | None = Field(
         default=None,
         ge=0.0,
         le=100.0,
         description="Estimated product differentiation score from 0 (generic boilerplate) to 100 (highly original).",
     )
-    ux_quality_score: Optional[float] = Field(
+    ux_quality_score: float | None = Field(
         default=None,
         ge=0.0,
         le=100.0,
@@ -177,10 +196,10 @@ class ScanReport(BaseModel):
         description="Current lifecycle status of the scan.",
     )
     created_at: datetime = Field(
-        default_factory=lambda: datetime.now(timezone.utc),
+        default_factory=lambda: datetime.now(UTC),
         description="UTC timestamp when the scan was created.",
     )
-    completed_at: Optional[datetime] = Field(
+    completed_at: datetime | None = Field(
         default=None,
         description="UTC timestamp when the scan finished, if completed or failed.",
     )

@@ -7,6 +7,7 @@ from shared.schemas.finding import (
     ScanReport,
     ScanStatus,
     SecurityAuditReport,
+    SecurityGrade,
     Severity,
 )
 
@@ -17,5 +18,6 @@ __all__ = [
     "ScanReport",
     "ScanStatus",
     "SecurityAuditReport",
+    "SecurityGrade",
     "Severity",
 ]

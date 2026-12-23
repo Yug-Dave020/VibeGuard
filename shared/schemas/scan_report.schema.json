@@ -11,7 +11,7 @@
           "type": "string"
         },
         "category": {
-          "description": "Finding category (e.g., injection, secret_exposure, dependency_hallucination, ssrf).",
+          "description": "Finding category (e.g., http_posture, secret_exposure, exposed_endpoint, injection).",
           "minLength": 1,
           "title": "Category",
           "type": "string"
@@ -35,7 +35,7 @@
           "description": "Severity rating: LOW, MEDIUM, HIGH, or CRITICAL."
         },
         "source_file": {
-          "description": "Repository-relative path to the affected source file.",
+          "description": "Repository-relative path or URL resource where the finding was observed.",
           "minLength": 1,
           "title": "Source File",
           "type": "string"
@@ -45,7 +45,7 @@
           "description": "1-indexed inclusive line range in source_file."
         },
         "evidence": {
-          "description": "Concrete code snippet, trace, or artifact demonstrating the issue.",
+          "description": "Concrete code snippet, header value, or redacted artifact demonstrating the issue.",
           "minLength": 1,
           "title": "Evidence",
           "type": "string"
@@ -197,6 +197,33 @@
           "description": "Aggregate security risk score from 0 (lowest risk) to 100 (highest risk).",
           "title": "Overall Risk Score"
         },
+        "security_score": {
+          "anyOf": [
+            {
+              "maximum": 100.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Aggregate security posture score from 0 (worst) to 100 (best).",
+          "title": "Security Score"
+        },
+        "grade": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecurityGrade"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Overall security letter grade (A-F) derived from security_score."
+        },
         "summary": {
           "default": "",
           "description": "Executive summary of the security posture.",
@@ -214,6 +241,18 @@
       },
       "title": "SecurityAuditReport",
       "type": "object"
+    },
+    "SecurityGrade": {
+      "description": "Letter grade derived from the 0-100 security score.",
+      "enum": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "F"
+      ],
+      "title": "SecurityGrade",
+      "type": "string"
     },
     "Severity": {
       "description": "Normalized severity levels for security findings.",
