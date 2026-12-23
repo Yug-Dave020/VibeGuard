@@ -6,7 +6,48 @@
   color-scheme: dark;
 }
 
+html,
 body {
-  background-color: #09090b;
-  color: #fafafa;
+  background-color: #08090a;
+  color: #f7f8f8;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+.vg-dot-grid {
+  background-image: radial-gradient(
+    rgba(255, 255, 255, 0.06) 1px,
+    transparent 1px
+  );
+  background-size: 24px 24px;
+}
+
+.vg-ambient-top {
+  background: radial-gradient(
+    640px circle at 50% 0%,
+    rgba(255, 255, 255, 0.06),
+    transparent 72%
+  );
+}
+
+.vg-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+}
+
+.vg-scroll::-webkit-scrollbar {
+  height: 6px;
+  width: 6px;
+}
+
+.vg-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.vg-scroll::-webkit-scrollbar-thumb {
+  background-color: rgba(255, 255, 255, 0.16);
+  border-radius: 9999px;
+}
+
+.vg-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(255, 255, 255, 0.28);
 }
