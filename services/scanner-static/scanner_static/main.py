@@ -11,6 +11,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
+from scanner_semantic.dedup import deduplicate_static_and_semantic
+from scanner_semantic.main import run_semantic_security_audit_async
+from scanner_semantic.remediation import enrich_findings_remediation
 from trivy_scanner import run_trivy_fs_scan
 
 from scanner_static.ingest import isolated_workspace
@@ -116,15 +119,32 @@ async def scan_extracted_directory(
         f"Audited {dep_count} dependency package(s); flagged {len(registry_findings)} supply-chain anomaly(s).",
     )
 
-    await emit("trivy", 88, "Running Trivy filesystem scan for dependency CVEs and IaC misconfigurations...")
+    await emit("trivy", 84, "Running Trivy filesystem scan for dependency CVEs and IaC misconfigurations...")
     trivy_findings, trivy_available = await run_trivy_fs_scan(repo_root)
     if trivy_available:
-        await emit("trivy", 92, f"Trivy scan completed: {len(trivy_findings)} CVE/IaC finding(s).")
+        await emit("trivy", 88, f"Trivy scan completed: {len(trivy_findings)} CVE/IaC finding(s).")
     else:
-        await emit("trivy", 92, "Trivy binary unavailable locally; continuing with static + registry results.")
+        await emit("trivy", 88, "Trivy binary unavailable locally; continuing with static + registry results.")
 
-    await emit("scoring", 96, "Computing security grade and assembling unified ScanReport...")
-    all_findings = _deduplicate_findings(static_findings + secret_findings + registry_findings + trivy_findings)
+    await emit("semantic", 92, "Slicing high-risk routes/auth/DB surfaces for LLM semantic logic audit...")
+    semantic_findings, llm_ran, slice_count = await run_semantic_security_audit_async(repo_root)
+    if llm_ran:
+        await emit(
+            "semantic",
+            95,
+            f"Semantic audit inspected {slice_count} high-risk file(s); found {len(semantic_findings)} logic finding(s).",
+        )
+    else:
+        await emit(
+            "semantic",
+            95,
+            f"Prepared {slice_count} high-risk slice(s); semantic LLM audit skipped (no LLM_API_KEY configured).",
+        )
+
+    await emit("scoring", 98, "Deduplicating findings, generating attack scenarios & fix prompts, and scoring...")
+    static_combined = _deduplicate_findings(static_findings + secret_findings + registry_findings + trivy_findings)
+    all_findings = deduplicate_static_and_semantic(static_combined, semantic_findings, line_tolerance=5)
+    all_findings = enrich_findings_remediation(all_findings)
     all_findings.sort(key=lambda f: (SEVERITY_SORT_ORDER[f.severity], f.category, f.source_file, f.line_range.start))
 
     security_score, risk_score, grade, summary = compute_security_scores(all_findings)

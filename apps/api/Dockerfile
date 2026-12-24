@@ -27,6 +27,7 @@ COPY --chown=appuser:appuser shared /app/shared
 COPY --chown=appuser:appuser services/scanner-static/scanner_static /app/scanner_static
 COPY --chown=appuser:appuser services/scanner-static/trivy_scanner.py /app/trivy_scanner.py
 COPY --chown=appuser:appuser services/scanner-static/rules /app/rules
+COPY --chown=appuser:appuser services/scanner-semantic/scanner_semantic /app/scanner_semantic
 COPY --chown=appuser:appuser apps/api/security /app/security
 COPY --chown=appuser:appuser apps/api/app /app/app
 

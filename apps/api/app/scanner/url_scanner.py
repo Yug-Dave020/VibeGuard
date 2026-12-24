@@ -6,6 +6,7 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 
 import httpx
+from scanner_semantic.remediation import enrich_findings_remediation
 from security.ssrf import (
     DNSResolver,
     default_dns_resolver,
@@ -88,7 +89,9 @@ async def run_live_url_scan(
         probe_findings = await run_passive_probes(client, landing_resp.url, resolver=resolver)
 
         await emit("scoring", 95, "Calculating security grade and assembling unified ScanReport...")
-        all_findings: list[Finding] = posture_findings + secret_findings + probe_findings
+        all_findings: list[Finding] = enrich_findings_remediation(
+            posture_findings + secret_findings + probe_findings
+        )
         all_findings.sort(key=lambda f: (SEVERITY_SORT_ORDER[f.severity], f.category, f.source_file))
 
         security_score, risk_score, grade, summary = compute_security_scores(all_findings)

@@ -25,6 +25,11 @@ class Settings(BaseSettings):
     rate_limit_refill_per_sec: float = 10.0 / 60.0
     scan_ttl_seconds: int = 3600
 
+    llm_provider: str = "openai"
+    llm_model: str = ""
+    llm_base_url: str = ""
+    llm_api_key: str = ""
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
