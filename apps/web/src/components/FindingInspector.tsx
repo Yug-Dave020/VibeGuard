@@ -7,6 +7,7 @@ import {
   SEVERITY_STYLES,
   deriveAttackScenario,
   deriveFindingTitle,
+  parseEvidenceSnippet,
 } from "@/lib/sampleScan";
 import type { Finding } from "@/types/scan";
 
@@ -48,6 +49,8 @@ export function FindingInspector({
   const attackScenario = deriveAttackScenario(finding);
   const categoryLabel =
     CATEGORY_LABELS[finding.category] ?? finding.category;
+  const parsedEvidence = parseEvidenceSnippet(finding.evidence);
+
   // Hide synthetic line numbers for Live URL findings (only meaningful on Mode B repo files).
   const isLiveUrlSource = /^https?:\/\//i.test(finding.source_file);
   const showLineBadge = !isLiveUrlSource && finding.line_range.start >= 1;
@@ -83,7 +86,7 @@ export function FindingInspector({
               </div>
 
               {showLineBadge ? (
-                <span className="font-mono text-[11px] tabular-nums text-[#8A8F98]">
+                <span className="rounded-md border border-white/[0.08] bg-[#15171A] px-2 py-0.5 font-mono text-[11px] tabular-nums text-[#F7F8F8]/80">
                   L{finding.line_range.start}
                   {finding.line_range.end !== finding.line_range.start
                     ? `–${finding.line_range.end}`
@@ -104,11 +107,39 @@ export function FindingInspector({
 
           <div className="p-5">
             <h4 className="text-[11px] font-medium uppercase tracking-wider text-[#8A8F98]">
-              Evidence &amp; Observed Artifact
+              {parsedEvidence.codeLines.length > 0
+                ? "Code Context & Evidence"
+                : "Evidence & Observed Artifact"}
             </h4>
-            <div className="vg-scroll mt-2 overflow-x-auto whitespace-nowrap rounded-lg border border-white/[0.08] bg-[#08090A] px-3.5 py-3 font-mono text-xs text-[#F7F8F8]">
-              {finding.evidence}
-            </div>
+
+            {parsedEvidence.codeLines.length > 0 ? (
+              <div className="mt-2 space-y-2.5">
+                <p className="text-xs leading-relaxed text-[#F7F8F8]/90">
+                  {parsedEvidence.summaryLine}
+                </p>
+                <div className="vg-scroll overflow-x-auto rounded-lg border border-white/[0.08] bg-[#08090A] py-2 font-mono text-xs">
+                  {parsedEvidence.codeLines.map((row) => (
+                    <div
+                      key={`${row.lineNo}-${row.code}`}
+                      className={`flex min-w-max whitespace-pre px-3 py-0.5 ${
+                        row.highlighted
+                          ? "border-l-2 border-[#EF4444] bg-[#EF4444]/10 text-[#F7F8F8]"
+                          : "border-l-2 border-transparent text-[#8A8F98]"
+                      }`}
+                    >
+                      <span className="mr-4 w-8 shrink-0 select-none text-right tabular-nums text-[#8A8F98]/60">
+                        {row.lineNo}
+                      </span>
+                      <span>{row.code || " "}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="vg-scroll mt-2 overflow-x-auto whitespace-nowrap rounded-lg border border-white/[0.08] bg-[#08090A] px-3.5 py-3 font-mono text-xs text-[#F7F8F8]">
+                {finding.evidence}
+              </div>
+            )}
           </div>
 
           <div className="grid gap-4 p-5 sm:grid-cols-2">

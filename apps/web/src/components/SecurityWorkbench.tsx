@@ -8,11 +8,15 @@ import {
   CATEGORY_LABELS,
   SEVERITY_STYLES,
   deriveFindingTitle,
+  normalizeCategoryKey,
 } from "@/lib/sampleScan";
 import type { Finding, Severity } from "@/types/scan";
 
 export type CategoryFilter =
   | "all"
+  | "static_analysis"
+  | "supply_chain"
+  | "infrastructure"
   | "http_posture"
   | "secret_exposure"
   | "exposed_endpoint";
@@ -20,8 +24,11 @@ export type SeverityFilter = "ALL" | Severity;
 
 const CATEGORY_TABS: ReadonlyArray<{ id: CategoryFilter; label: string }> = [
   { id: "all", label: "All" },
+  { id: "static_analysis", label: "Static Analysis" },
+  { id: "supply_chain", label: "Supply Chain" },
+  { id: "infrastructure", label: "Infrastructure" },
+  { id: "secret_exposure", label: "Secrets" },
   { id: "http_posture", label: "HTTP Posture" },
-  { id: "secret_exposure", label: "JS Secrets" },
   { id: "exposed_endpoint", label: "Endpoints" },
 ];
 
@@ -60,15 +67,21 @@ export function SecurityWorkbench({
 }: SecurityWorkbenchProps) {
   const categoryCounts: Record<CategoryFilter, number> = {
     all: allFindings.length,
+    static_analysis: 0,
+    supply_chain: 0,
+    infrastructure: 0,
     http_posture: 0,
     secret_exposure: 0,
     exposed_endpoint: 0,
   };
   for (const item of allFindings) {
-    if (item.category === "http_posture") categoryCounts.http_posture += 1;
-    if (item.category === "secret_exposure") categoryCounts.secret_exposure += 1;
-    if (item.category === "exposed_endpoint")
-      categoryCounts.exposed_endpoint += 1;
+    const key = normalizeCategoryKey(item.category);
+    if (key === "static_analysis") categoryCounts.static_analysis += 1;
+    if (key === "supply_chain") categoryCounts.supply_chain += 1;
+    if (key === "infrastructure") categoryCounts.infrastructure += 1;
+    if (key === "http_posture") categoryCounts.http_posture += 1;
+    if (key === "secret_exposure") categoryCounts.secret_exposure += 1;
+    if (key === "exposed_endpoint") categoryCounts.exposed_endpoint += 1;
   }
 
   const severityCounts: Record<Severity, number> = {
@@ -194,6 +207,7 @@ export function SecurityWorkbench({
               const title = deriveFindingTitle(finding);
               const categoryLabel =
                 CATEGORY_LABELS[finding.category] ?? finding.category;
+              const isCodeFile = !/^https?:\/\//i.test(finding.source_file);
 
               return (
                 <motion.div
@@ -234,13 +248,19 @@ export function SecurityWorkbench({
                         <div className="mt-1.5 flex items-center gap-1.5 font-mono text-[10px] text-[#8A8F98]">
                           {finding.cwe ? (
                             <>
-                              <span className="tabular-nums text-[#F7F8F8]/75">
+                              <span className="shrink-0 tabular-nums text-[#F7F8F8]/75">
                                 {finding.cwe}
                               </span>
                               <span aria-hidden="true">·</span>
                             </>
                           ) : null}
-                          <span className="truncate">{categoryLabel}</span>
+                          {isCodeFile ? (
+                            <span className="truncate text-[#8A8F98]">
+                              {finding.source_file}:{finding.line_range.start}
+                            </span>
+                          ) : (
+                            <span className="truncate">{categoryLabel}</span>
+                          )}
                         </div>
                       </div>
 

@@ -17,7 +17,11 @@ import {
 } from "@/components/SecurityWorkbench";
 import { TelemetryStrip } from "@/components/TelemetryStrip";
 import { TopNav, type ActiveReportTab } from "@/components/TopNav";
-import { SAMPLE_SCAN_LATENCY_MS, SAMPLE_SCAN_REPORT } from "@/lib/sampleScan";
+import {
+  SAMPLE_SCAN_LATENCY_MS,
+  SAMPLE_SCAN_REPORT,
+  normalizeCategoryKey,
+} from "@/lib/sampleScan";
 import type {
   EnqueueScanResponse,
   Finding,
@@ -39,7 +43,11 @@ function isEditableElement(target: EventTarget | null): boolean {
 export function ScannerDashboard({ apiBaseUrl }: ScannerDashboardProps) {
   const [activeTab, setActiveTab] = useState<ActiveReportTab>("security");
   const [scanMode, setScanMode] = useState<ScanInputMode>("url");
+  const [activeStreamMode, setActiveStreamMode] =
+    useState<ScanInputMode>("url");
   const [urlInput, setUrlInput] = useState("");
+  const [repoUrlInput, setRepoUrlInput] = useState("");
+  const [selectedArchive, setSelectedArchive] = useState<File | null>(null);
   const [isScanning, setIsScanning] = useState(false);
   const [startedAtMs, setStartedAtMs] = useState<number | null>(null);
   const [latencyMs, setLatencyMs] = useState<number | null>(null);
@@ -79,7 +87,8 @@ export function ScannerDashboard({ apiBaseUrl }: ScannerDashboardProps) {
     if (!report) return [];
     return report.security_audit.findings.filter((finding) => {
       const matchesCategory =
-        categoryFilter === "all" || finding.category === categoryFilter;
+        categoryFilter === "all" ||
+        normalizeCategoryKey(finding.category) === categoryFilter;
       const matchesSeverity =
         severityFilter === "ALL" || finding.severity === severityFilter;
       return matchesCategory && matchesSeverity;
@@ -186,21 +195,50 @@ export function ScannerDashboard({ apiBaseUrl }: ScannerDashboardProps) {
 
   async function handleStartScan(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (scanMode !== "url") return;
 
-    const trimmed = urlInput.trim();
-    if (!trimmed) {
-      setErrorMessage("Enter a public http:// or https:// URL to scan.");
-      return;
+    let responsePromise: Promise<Response>;
+
+    if (scanMode === "url") {
+      const trimmed = urlInput.trim();
+      if (!trimmed) {
+        setErrorMessage("Enter a public http:// or https:// URL to scan.");
+        return;
+      }
+      const normalizedUrl = /^https?:\/\//i.test(trimmed)
+        ? trimmed
+        : `https://${trimmed}`;
+
+      responsePromise = fetch(`${apiBaseUrl}/api/scans/url`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: normalizedUrl }),
+      });
+    } else {
+      const trimmedRepo = repoUrlInput.trim();
+      if (!selectedArchive && !trimmedRepo) {
+        setErrorMessage(
+          "Enter a public https://github.com/owner/repo URL or select a .zip archive."
+        );
+        return;
+      }
+
+      const formData = new FormData();
+      if (selectedArchive) {
+        formData.append("archive", selectedArchive);
+      } else {
+        formData.append("repo_url", trimmedRepo);
+      }
+
+      responsePromise = fetch(`${apiBaseUrl}/api/scans/repo`, {
+        method: "POST",
+        body: formData,
+      });
     }
-
-    const normalizedUrl = /^https?:\/\//i.test(trimmed)
-      ? trimmed
-      : `https://${trimmed}`;
 
     closeActiveStream();
     const now = Date.now();
     scanStartRef.current = now;
+    setActiveStreamMode(scanMode);
     setStartedAtMs(now);
     setLatencyMs(null);
     setErrorMessage(null);
@@ -214,11 +252,7 @@ export function ScannerDashboard({ apiBaseUrl }: ScannerDashboardProps) {
     setIsScanning(true);
 
     try {
-      const response = await fetch(`${apiBaseUrl}/api/scans/url`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: normalizedUrl }),
-      });
+      const response = await responsePromise;
 
       if (!response.ok) {
         const errPayload = (await response.json().catch(() => null)) as {
@@ -276,7 +310,7 @@ export function ScannerDashboard({ apiBaseUrl }: ScannerDashboardProps) {
       });
     } catch (err) {
       const message =
-        err instanceof Error ? err.message : "Failed to start live URL scan.";
+        err instanceof Error ? err.message : "Failed to start security scan.";
       setErrorMessage(message);
       setIsScanning(false);
     }
@@ -376,6 +410,10 @@ export function ScannerDashboard({ apiBaseUrl }: ScannerDashboardProps) {
           onModeChange={setScanMode}
           urlInput={urlInput}
           onUrlInputChange={setUrlInput}
+          repoUrlInput={repoUrlInput}
+          onRepoUrlInputChange={setRepoUrlInput}
+          selectedArchive={selectedArchive}
+          onSelectArchive={setSelectedArchive}
           onSubmit={handleStartScan}
           onRunSample={handleRunSample}
           isScanning={isScanning}
@@ -410,6 +448,7 @@ export function ScannerDashboard({ apiBaseUrl }: ScannerDashboardProps) {
                 events={events}
                 isRunning={isScanning}
                 startedAtMs={startedAtMs}
+                mode={activeStreamMode}
               />
             </div>
           ) : null}

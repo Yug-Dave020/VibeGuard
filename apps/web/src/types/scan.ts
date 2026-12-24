@@ -11,6 +11,7 @@ export interface LineRange {
 
 export interface Finding {
   finding_id: string;
+  title?: string;
   category: string;
   cwe: string | null;
   severity: Severity;

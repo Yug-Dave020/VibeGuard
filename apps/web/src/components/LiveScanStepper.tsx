@@ -3,9 +3,10 @@
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { Check } from "lucide-react";
+import type { ScanInputMode } from "@/components/CommandBar";
 import type { ScanProgressEvent } from "@/types/scan";
 
-const STEP_NODES = [
+const URL_STEP_NODES = [
   { id: "dns", label: "DNS" },
   { id: "tls", label: "TLS" },
   { id: "headers", label: "HEADERS" },
@@ -14,12 +15,42 @@ const STEP_NODES = [
   { id: "done", label: "DONE" },
 ] as const;
 
+const REPO_STEP_NODES = [
+  { id: "ingest", label: "SANDBOX" },
+  { id: "semgrep", label: "SEMGREP" },
+  { id: "secrets", label: "SECRETS" },
+  { id: "registry", label: "REGISTRY" },
+  { id: "trivy", label: "TRIVY" },
+  { id: "done", label: "DONE" },
+] as const;
+
 function resolveNodeIndex(
   latest: ScanProgressEvent | undefined,
-  isRunning: boolean
+  isRunning: boolean,
+  mode: ScanInputMode
 ): number {
   if (!isRunning) return 5;
   if (!latest) return 0;
+
+  if (mode === "repo") {
+    switch (latest.step) {
+      case "queued":
+      case "ingest":
+        return 0;
+      case "semgrep":
+        return 1;
+      case "secrets":
+        return 2;
+      case "registry":
+        return 3;
+      case "trivy":
+      case "scoring":
+        return 4;
+      default:
+        return 0;
+    }
+  }
+
   switch (latest.step) {
     case "queued":
     case "ssrf_check":
@@ -41,12 +72,14 @@ interface LiveScanStepperProps {
   events: ScanProgressEvent[];
   isRunning: boolean;
   startedAtMs: number | null;
+  mode: ScanInputMode;
 }
 
 export function LiveScanStepper({
   events,
   isRunning,
   startedAtMs,
+  mode,
 }: LiveScanStepperProps) {
   const [elapsedMs, setElapsedMs] = useState(0);
 
@@ -58,9 +91,10 @@ export function LiveScanStepper({
     return () => window.clearInterval(timer);
   }, [isRunning, startedAtMs]);
 
+  const nodes = mode === "repo" ? REPO_STEP_NODES : URL_STEP_NODES;
   const latest = events[events.length - 1];
-  const activeIdx = resolveNodeIndex(latest, isRunning);
-  const progressPct = Math.round((activeIdx / (STEP_NODES.length - 1)) * 100);
+  const activeIdx = resolveNodeIndex(latest, isRunning, mode);
+  const progressPct = Math.round((activeIdx / (nodes.length - 1)) * 100);
 
   return (
     <motion.section
@@ -87,7 +121,11 @@ export function LiveScanStepper({
             />
           </span>
           <span className="text-xs font-medium text-[#F7F8F8]">
-            {isRunning ? "Live SSE Telemetry" : "Scan Complete"}
+            {isRunning
+              ? mode === "repo"
+                ? "Isolated Static Audit (SSE)"
+                : "Live SSE Telemetry"
+              : "Scan Complete"}
           </span>
         </div>
 
@@ -106,7 +144,7 @@ export function LiveScanStepper({
         />
 
         <div className="relative grid grid-cols-3 gap-y-4 sm:grid-cols-6">
-          {STEP_NODES.map((node, index) => {
+          {nodes.map((node, index) => {
             const isCompleted = !isRunning || index < activeIdx;
             const isActive = isRunning && index === activeIdx;
 

@@ -2,9 +2,21 @@ import type { Finding, ScanReport, Severity } from "@/types/scan";
 
 export const CATEGORY_LABELS: Record<string, string> = {
   http_posture: "HTTP Posture",
-  secret_exposure: "JS Secrets",
+  secret_exposure: "Secrets",
   exposed_endpoint: "Exposed Endpoints",
+  static_analysis: "Static Analysis",
+  supply_chain: "Supply Chain",
+  "Supply Chain": "Supply Chain",
+  infrastructure: "Infrastructure",
+  Infrastructure: "Infrastructure",
 };
+
+export function normalizeCategoryKey(category: string): string {
+  const lower = category.trim().toLowerCase().replace(/\s+/g, "_");
+  if (lower === "supply_chain") return "supply_chain";
+  if (lower === "infrastructure") return "infrastructure";
+  return lower;
+}
 
 export const SEVERITY_STYLES: Record<
   Severity,
@@ -32,47 +44,177 @@ export const SEVERITY_STYLES: Record<
   },
 };
 
-export function deriveFindingTitle(finding: Finding): string {
-  const ev = finding.evidence;
-  if (ev.startsWith("Detected ")) {
-    const label = ev.slice("Detected ".length).split(":")[0]?.trim();
-    if (label) return label;
+export interface ParsedCodeLine {
+  lineNo: string;
+  code: string;
+  highlighted: boolean;
+}
+
+export interface ParsedEvidence {
+  summaryLine: string;
+  codeLines: ParsedCodeLine[];
+}
+
+const SNIPPET_LINE_RE = /^([> ])\s*(\d+)\s\|\s?(.*)$/;
+
+export function parseEvidenceSnippet(evidence: string): ParsedEvidence {
+  const rawLines = evidence.split("\n");
+  const codeLines: ParsedCodeLine[] = [];
+  const summaryParts: string[] = [];
+
+  for (const line of rawLines) {
+    const match = SNIPPET_LINE_RE.exec(line);
+    if (match) {
+      codeLines.push({
+        highlighted: match[1] === ">",
+        lineNo: match[2],
+        code: match[3],
+      });
+    } else if (codeLines.length === 0) {
+      summaryParts.push(line);
+    }
   }
-  if (ev.includes("Strict-Transport-Security") || ev.includes("plaintext HTTP")) {
+
+  return {
+    summaryLine: summaryParts.join(" ").trim() || evidence,
+    codeLines,
+  };
+}
+
+export function deriveFindingTitle(finding: Finding): string {
+  if (finding.title && finding.title.trim().length > 0) {
+    return finding.title.trim();
+  }
+  const firstLine = finding.evidence.split("\n")[0] ?? finding.evidence;
+  const lower = firstLine.toLowerCase();
+
+  if (firstLine.startsWith("Detected ")) {
+    const label = firstLine.slice("Detected ".length).split(":")[0]?.trim();
+    if (label) {
+      if (label.startsWith("High-Entropy Secret Assigned")) {
+        return "High-Entropy Secret Assigned";
+      }
+      if (label.startsWith("URL with Embedded Credentials")) {
+        return "URL with Embedded Credentials";
+      }
+      return label;
+    }
+  }
+  if (lower.includes("hardcoded provider api secret") || lower.includes("hardcoded api secret")) {
+    return "Hardcoded Provider API Secret";
+  }
+  if (lower.includes("hallucinated ")) {
+    const pkg = firstLine.split("'")[1];
+    return pkg ? `Hallucinated Package (${pkg})` : "Hallucinated Dependency";
+  }
+  if (lower.includes("typosquatting")) {
+    const pkg = firstLine.split("'")[1];
+    return pkg ? `Typosquatting Risk (${pkg})` : "Potential Typosquatting";
+  }
+  if (lower.includes("zero-day")) {
+    const pkg = firstLine.split("'")[1];
+    return pkg ? `Newly Published Package (${pkg})` : "Zero-Day Dependency";
+  }
+  if (lower.includes("unverified ") && lower.includes("maintainer")) {
+    const pkg = firstLine.split("'")[1];
+    return pkg ? `Unverified Maintainer (${pkg})` : "Unverified Maintainer";
+  }
+  if (lower.includes("without a visible authentication check")) {
+    return "Missing Route Handler Auth Check";
+  }
+  if (lower.includes('client component ("use client")')) {
+    return "Server Secret / Model Leak in Client Component";
+  }
+  if (lower.includes("unvalidated next.js redirect")) {
+    return "Unvalidated Redirect Payload";
+  }
+  if (lower.includes("enable row level security")) {
+    return "Missing Row-Level Security (RLS)";
+  }
+  if (lower.includes("permissive supabase rls write policy")) {
+    return "Public Write RLS Policy (USING true)";
+  }
+  if (lower.includes("raw sql query") || lower.includes("sql injection")) {
+    return "Raw Non-Parameterized SQL Interpolation";
+  }
+  if (lower.includes("model_dump()") || lower.includes("__dict__")) {
+    return "Unhandled Model Dump Exposure";
+  }
+  if (firstLine.includes("Strict-Transport-Security") || firstLine.includes("plaintext HTTP")) {
     return "Missing or Weak HSTS Policy";
   }
-  if (ev.includes("Content-Security-Policy")) {
-    return ev.includes("Missing")
+  if (firstLine.includes("Content-Security-Policy")) {
+    return firstLine.includes("Missing")
       ? "Missing Content-Security-Policy"
       : "Permissive Content-Security-Policy";
   }
-  if (ev.includes("X-Frame-Options")) {
+  if (firstLine.includes("X-Frame-Options")) {
     return "Missing Clickjacking Protection";
   }
-  if (ev.includes("CORS") || ev.includes("Origin reflection")) {
+  if (firstLine.includes("CORS") || firstLine.includes("Origin reflection")) {
     return "Overly Permissive CORS Policy";
   }
-  if (ev.startsWith("Cookie '")) {
-    const name = ev.split("'")[1] ?? "session";
+  if (firstLine.startsWith("Cookie '")) {
+    const name = firstLine.split("'")[1] ?? "session";
     return `Insecure Cookie Flags (${name})`;
   }
-  if (ev.includes("/.env")) {
+  if (firstLine.includes("/.env")) {
     return "Publicly Exposed /.env File";
   }
-  if (ev.includes("/.git/config")) {
+  if (firstLine.includes("/.git/config")) {
     return "Publicly Exposed /.git/config";
   }
-  if (ev.includes("/swagger.json")) {
+  if (firstLine.includes("/swagger.json")) {
     return "Public OpenAPI Schema (/swagger.json)";
   }
-  if (ev.includes("/api-docs")) {
+  if (firstLine.includes("/api-docs")) {
     return "Public Interactive API Docs (/api-docs)";
   }
   return CATEGORY_LABELS[finding.category] ?? finding.category;
 }
 
 export function deriveAttackScenario(finding: Finding): string {
+  const titleLower = (finding.title ?? "").toLowerCase();
   const ev = finding.evidence.toLowerCase();
+  if (titleLower.startsWith("cve:") || ev.includes("cve-")) {
+    return "Publicly disclosed CVEs in pinned dependencies are continuously scanned by automated exploit bots; an attacker can trigger known remote code execution, DoS, or auth-bypass flaws against this vulnerable package version.";
+  }
+  if (titleLower.startsWith("iac:") || finding.category.toLowerCase() === "infrastructure") {
+    return "Infrastructure-as-Code and container misconfigurations (such as running containers as root or exposing privileged ports) expand blast radius, turning an application-level flaw into host or cluster compromise.";
+  }
+  if (ev.includes("hallucinated ")) {
+    return "An attacker can register this nonexistent LLM-hallucinated package name on the public registry (slopsquatting) and execute arbitrary malicious code on every developer machine or CI runner that installs dependencies.";
+  }
+  if (ev.includes("typosquatting")) {
+    return "Malicious actors publish packages with near-identical spellings of popular libraries to steal environment variables, SSH keys, or cloud credentials during install or import.";
+  }
+  if (ev.includes("zero-day")) {
+    return "Dependencies published less than 7 days ago have minimal community vetting and are a common vector for short-lived supply-chain compromise campaigns.";
+  }
+  if (ev.includes("unverified ") && ev.includes("maintainer")) {
+    return "Packages lacking maintainer provenance or linked source repositories cannot be audited easily and carry heightened risk of covert backdoors or account takeover.";
+  }
+  if (ev.includes("without a visible authentication check")) {
+    return "An unauthenticated attacker can invoke this mutating API route directly with crafted JSON payloads to create, modify, or delete records belonging to any user.";
+  }
+  if (ev.includes('client component ("use client")')) {
+    return "Importing server secrets or privileged database clients in a Client Component risks bundling credentials into browser JavaScript or leaking private fields to every visitor.";
+  }
+  if (ev.includes("unvalidated next.js redirect")) {
+    return "An attacker can craft a phishing link on your trusted domain that redirects victims straight to a credential-harvesting site via the unvalidated query parameter.";
+  }
+  if (ev.includes("enable row level security")) {
+    return "Without RLS enabled on a Supabase public schema table, anyone holding the public browser anon key can query, insert, or wipe every row via the PostgREST API.";
+  }
+  if (ev.includes("permissive supabase rls write policy")) {
+    return "A write policy evaluating to USING/WITH CHECK (true) permits any external client using the anon key to overwrite or delete other tenants' records.";
+  }
+  if (ev.includes("raw sql query") || ev.includes("sql injection")) {
+    return "Injecting SQL syntax into the interpolated variable allows attackers to dump entire database tables, bypass login checks, or corrupt production data.";
+  }
+  if (ev.includes("model_dump()") || ev.includes("__dict__")) {
+    return "Returning raw ORM or internal model dumps can accidentally serialize password hashes, internal flags, API tokens, or PII into public API responses.";
+  }
   if (ev.includes("supabase service_role")) {
     return "Any visitor can extract this JWT from browser DevTools and query Supabase directly with full admin privileges, bypassing every Row Level Security (RLS) policy to read, modify, or delete all user data.";
   }
@@ -86,7 +228,7 @@ export function deriveAttackScenario(finding: Finding): string {
     return "If Firestore or Realtime Database rules are misconfigured or the API key lacks HTTP referrer restrictions, attackers can invoke Google Cloud APIs directly against your quota.";
   }
   if (finding.category === "secret_exposure") {
-    return "Hardcoded credentials shipped inside browser-accessible JavaScript can be scraped automatically within minutes of deployment and replayed from any external host.";
+    return "Hardcoded credentials committed to source or bundled into browser JavaScript are scraped automatically and replayed from external hosts.";
   }
   if (ev.includes("/.env")) {
     return "An unauthenticated GET request to /.env discloses database connection strings, API keys, and signing secrets in plain text, enabling full infrastructure takeover.";
@@ -112,7 +254,7 @@ export function deriveAttackScenario(finding: Finding): string {
   if (ev.includes("strict-transport-security") || ev.includes("plaintext http")) {
     return "On untrusted Wi-Fi networks, an on-path attacker can strip HTTPS on initial navigation (SSL stripping) and intercept credentials or session cookies in transit.";
   }
-  return "An external attacker can leverage this configuration gap to expand attack surface or escalate minor client-side bugs into account compromise.";
+  return "An external attacker can leverage this configuration gap to expand attack surface or escalate minor bugs into account compromise.";
 }
 
 export const SAMPLE_SCAN_LATENCY_MS = 1420;
@@ -132,6 +274,7 @@ export const SAMPLE_SCAN_REPORT: ScanReport = {
     findings: [
       {
         finding_id: "sample-f-1",
+        title: "Supabase service_role Key",
         category: "secret_exposure",
         cwe: "CWE-798",
         severity: "CRITICAL",
@@ -147,6 +290,7 @@ export const SAMPLE_SCAN_REPORT: ScanReport = {
       },
       {
         finding_id: "sample-f-2",
+        title: "Wildcard CORS Origin",
         category: "http_posture",
         cwe: "CWE-942",
         severity: "HIGH",
@@ -161,6 +305,7 @@ export const SAMPLE_SCAN_REPORT: ScanReport = {
       },
       {
         finding_id: "sample-f-3",
+        title: "Exposed API Schema: /swagger.json",
         category: "exposed_endpoint",
         cwe: "CWE-200",
         severity: "MEDIUM",
@@ -175,6 +320,7 @@ export const SAMPLE_SCAN_REPORT: ScanReport = {
       },
       {
         finding_id: "sample-f-4",
+        title: "Missing Content-Security-Policy",
         category: "http_posture",
         cwe: "CWE-693",
         severity: "MEDIUM",
@@ -188,6 +334,7 @@ export const SAMPLE_SCAN_REPORT: ScanReport = {
       },
       {
         finding_id: "sample-f-5",
+        title: "Insecure Cookie Flags: vg_session",
         category: "http_posture",
         cwe: "CWE-1004",
         severity: "MEDIUM",
