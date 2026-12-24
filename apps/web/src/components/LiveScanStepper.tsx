@@ -18,9 +18,9 @@ const URL_STEP_NODES = [
 const REPO_STEP_NODES = [
   { id: "ingest", label: "SANDBOX" },
   { id: "semgrep", label: "SEMGREP" },
-  { id: "secrets", label: "SECRETS" },
   { id: "registry", label: "REGISTRY" },
   { id: "trivy", label: "TRIVY" },
+  { id: "semantic", label: "SEMANTIC" },
   { id: "done", label: "DONE" },
 ] as const;
 
@@ -38,12 +38,13 @@ function resolveNodeIndex(
       case "ingest":
         return 0;
       case "semgrep":
-        return 1;
       case "secrets":
-        return 2;
+        return 1;
       case "registry":
-        return 3;
+        return 2;
       case "trivy":
+        return 3;
+      case "semantic":
       case "scoring":
         return 4;
       default:

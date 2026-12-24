@@ -14,6 +14,7 @@ import type { Finding, Severity } from "@/types/scan";
 
 export type CategoryFilter =
   | "all"
+  | "semantic_logic"
   | "static_analysis"
   | "supply_chain"
   | "infrastructure"
@@ -24,6 +25,7 @@ export type SeverityFilter = "ALL" | Severity;
 
 const CATEGORY_TABS: ReadonlyArray<{ id: CategoryFilter; label: string }> = [
   { id: "all", label: "All" },
+  { id: "semantic_logic", label: "Logic Audit" },
   { id: "static_analysis", label: "Static Analysis" },
   { id: "supply_chain", label: "Supply Chain" },
   { id: "infrastructure", label: "Infrastructure" },
@@ -67,6 +69,7 @@ export function SecurityWorkbench({
 }: SecurityWorkbenchProps) {
   const categoryCounts: Record<CategoryFilter, number> = {
     all: allFindings.length,
+    semantic_logic: 0,
     static_analysis: 0,
     supply_chain: 0,
     infrastructure: 0,
@@ -76,6 +79,7 @@ export function SecurityWorkbench({
   };
   for (const item of allFindings) {
     const key = normalizeCategoryKey(item.category);
+    if (key === "semantic_logic") categoryCounts.semantic_logic += 1;
     if (key === "static_analysis") categoryCounts.static_analysis += 1;
     if (key === "supply_chain") categoryCounts.supply_chain += 1;
     if (key === "infrastructure") categoryCounts.infrastructure += 1;

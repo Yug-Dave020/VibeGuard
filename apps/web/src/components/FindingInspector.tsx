@@ -148,7 +148,7 @@ export function FindingInspector({
                 <ShieldAlert className="h-3.5 w-3.5" />
                 Attack Scenario
               </div>
-              <p className="mt-2 break-words text-xs leading-relaxed text-[#8A8F98]">
+              <p className="mt-2 whitespace-pre-line break-words text-xs leading-relaxed text-[#8A8F98]">
                 {attackScenario}
               </p>
             </div>
@@ -166,9 +166,14 @@ export function FindingInspector({
 
           <div className="p-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h4 className="text-[11px] font-medium uppercase tracking-wider text-[#8A8F98]">
-                AI Assistant Fix Prompt
-              </h4>
+              <div className="flex flex-wrap items-center gap-2">
+                <h4 className="text-[11px] font-medium uppercase tracking-wider text-[#8A8F98]">
+                  AI Assistant Fix Prompt
+                </h4>
+                <span className="font-mono text-[10px] text-[#8A8F98]/60">
+                  Cursor · Lovable · Bolt · Claude
+                </span>
+              </div>
 
               <button
                 type="button"

@@ -18,6 +18,7 @@ export interface Finding {
   source_file: string;
   line_range: LineRange;
   evidence: string;
+  attack_scenario?: string;
   remediation_strategy: string;
   fix_prompt: string;
 }

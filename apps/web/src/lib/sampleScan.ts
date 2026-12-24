@@ -5,6 +5,7 @@ export const CATEGORY_LABELS: Record<string, string> = {
   secret_exposure: "Secrets",
   exposed_endpoint: "Exposed Endpoints",
   static_analysis: "Static Analysis",
+  semantic_logic: "Logic Audit",
   supply_chain: "Supply Chain",
   "Supply Chain": "Supply Chain",
   infrastructure: "Infrastructure",
@@ -174,6 +175,9 @@ export function deriveFindingTitle(finding: Finding): string {
 }
 
 export function deriveAttackScenario(finding: Finding): string {
+  if (finding.attack_scenario && finding.attack_scenario.trim().length > 0) {
+    return finding.attack_scenario.trim();
+  }
   const titleLower = (finding.title ?? "").toLowerCase();
   const ev = finding.evidence.toLowerCase();
   if (titleLower.startsWith("cve:") || ev.includes("cve-")) {
