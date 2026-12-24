@@ -15,6 +15,7 @@ _MIN_HSTS_MAX_AGE = 15_552_000  # 180 days minimum recommended baseline
 
 def _header_finding(
     *,
+    title: str,
     severity: Severity,
     cwe: str,
     target_url: str,
@@ -23,6 +24,7 @@ def _header_finding(
     fix_prompt: str,
 ) -> Finding:
     return Finding(
+        title=title,
         category="http_posture",
         cwe=cwe,
         severity=severity,
@@ -41,6 +43,7 @@ def _audit_hsts(target_url: str, headers: httpx.Headers) -> list[Finding]:
     if parsed.scheme != "https":
         return [
             _header_finding(
+                title="Plaintext HTTP Target",
                 severity=Severity.HIGH,
                 cwe="CWE-319",
                 target_url=target_url,
@@ -56,6 +59,7 @@ def _audit_hsts(target_url: str, headers: httpx.Headers) -> list[Finding]:
     if not hsts:
         return [
             _header_finding(
+                title="Missing HSTS Policy",
                 severity=Severity.MEDIUM,
                 cwe="CWE-319",
                 target_url=target_url,
@@ -73,6 +77,7 @@ def _audit_hsts(target_url: str, headers: httpx.Headers) -> list[Finding]:
     if max_age < _MIN_HSTS_MAX_AGE:
         return [
             _header_finding(
+                title="Weak HSTS Policy",
                 severity=Severity.LOW,
                 cwe="CWE-319",
                 target_url=target_url,
@@ -90,6 +95,7 @@ def _audit_csp(target_url: str, headers: httpx.Headers) -> list[Finding]:
     if not csp:
         return [
             _header_finding(
+                title="Missing Content-Security-Policy",
                 severity=Severity.MEDIUM,
                 cwe="CWE-693",
                 target_url=target_url,
@@ -115,6 +121,7 @@ def _audit_csp(target_url: str, headers: httpx.Headers) -> list[Finding]:
     if weaknesses:
         return [
             _header_finding(
+                title="Permissive Content-Security-Policy",
                 severity=Severity.LOW,
                 cwe="CWE-693",
                 target_url=target_url,
@@ -138,6 +145,7 @@ def _audit_clickjacking(target_url: str, headers: httpx.Headers) -> list[Finding
 
     return [
         _header_finding(
+            title="Missing Clickjacking Protection",
             severity=Severity.MEDIUM,
             cwe="CWE-1021",
             target_url=target_url,
@@ -161,6 +169,7 @@ def _audit_cors(target_url: str, headers: httpx.Headers) -> list[Finding]:
         severity = Severity.HIGH if acac == "true" else Severity.MEDIUM
         return [
             _header_finding(
+                title="Wildcard CORS Origin",
                 severity=severity,
                 cwe="CWE-942",
                 target_url=target_url,
@@ -183,6 +192,7 @@ def _audit_cors(target_url: str, headers: httpx.Headers) -> list[Finding]:
     if acao == "https://vibeguard-cors-probe.invalid" and acac == "true":
         return [
             _header_finding(
+                title="CORS Origin Reflection",
                 severity=Severity.HIGH,
                 cwe="CWE-942",
                 target_url=target_url,
@@ -230,6 +240,7 @@ def _audit_cookies(target_url: str, headers: httpx.Headers) -> list[Finding]:
         severity = Severity.HIGH if (is_sensitive_name and "HttpOnly" in missing_flags) else Severity.MEDIUM
         findings.append(
             _header_finding(
+                title=f"Insecure Cookie Flags: {cookie_name}",
                 severity=severity,
                 cwe="CWE-614" if "Secure" in missing_flags else "CWE-1004",
                 target_url=target_url,

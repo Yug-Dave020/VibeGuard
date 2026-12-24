@@ -8,11 +8,18 @@ from typing import Any, ClassVar
 import httpx
 from arq.connections import RedisSettings
 from redis.asyncio import Redis
+from scanner_static.ingest import IngestionError
+from scanner_static.main import run_repo_static_scan
 from security.ssrf import SSRFBlockedError
 
 from app.config import settings
 from app.scanner.url_scanner import run_live_url_scan
-from app.sse import mark_scan_failed, publish_scan_event, save_scan_report
+from app.sse import (
+    consume_archive_payload,
+    mark_scan_failed,
+    publish_scan_event,
+    save_scan_report,
+)
 from shared.schemas.finding import ScanStatus
 
 
@@ -59,6 +66,66 @@ async def run_url_scan_job(ctx: dict[str, Any], job_id: str, target_url: str) ->
     }
 
 
+async def run_repo_scan_job(
+    ctx: dict[str, Any],
+    job_id: str,
+    target_label: str,
+    repo_url: str | None = None,
+    has_archive: bool = False,
+) -> dict[str, Any]:
+    """Execute Mode B Static Repo/ZIP Scan in an isolated read-only sandbox."""
+    redis: Redis = ctx["redis"]
+    ttl = settings.scan_ttl_seconds
+
+    async def _on_progress(step: str, progress: int, message: str) -> None:
+        await publish_scan_event(
+            redis,
+            job_id,
+            event_name="progress",
+            data={
+                "job_id": job_id,
+                "status": ScanStatus.RUNNING.value,
+                "step": step,
+                "progress": progress,
+                "message": message,
+                "timestamp": datetime.now(UTC).isoformat(),
+            },
+            ttl_seconds=ttl,
+        )
+
+    archive_bytes: bytes | None = None
+    if has_archive:
+        archive_bytes = await consume_archive_payload(redis, job_id)
+        if not archive_bytes:
+            msg = "Uploaded archive payload expired or was missing before worker execution."
+            await mark_scan_failed(redis, job_id, msg, ttl_seconds=ttl)
+            return {"job_id": job_id, "status": ScanStatus.FAILED.value, "error": msg}
+
+    try:
+        report = await run_repo_static_scan(
+            scan_id=job_id,
+            target_label=target_label,
+            repo_url=repo_url,
+            archive_bytes=archive_bytes,
+            on_progress=_on_progress,
+        )
+    except IngestionError as exc:
+        await mark_scan_failed(redis, job_id, f"Repository ingestion rejected: {exc}", ttl_seconds=ttl)
+        return {"job_id": job_id, "status": ScanStatus.FAILED.value, "error": str(exc)}
+    # Ensure any unexpected worker failure emits a terminal SSE error so clients do not hang.
+    except Exception as exc:  # noqa: BLE001
+        await mark_scan_failed(redis, job_id, f"Unexpected static scan error: {exc}", ttl_seconds=ttl)
+        return {"job_id": job_id, "status": ScanStatus.FAILED.value, "error": str(exc)}
+
+    await save_scan_report(redis, job_id, report, ttl_seconds=ttl)
+    return {
+        "job_id": job_id,
+        "status": report.status.value,
+        "grade": report.security_audit.grade.value if report.security_audit.grade else None,
+        "findings": len(report.security_audit.findings),
+    }
+
+
 async def startup(ctx: dict[str, Any]) -> None:
     ctx["app_env"] = settings.app_env
     ctx["redis"] = Redis.from_url(settings.redis_url, decode_responses=True)
@@ -73,8 +140,8 @@ async def shutdown(ctx: dict[str, Any]) -> None:
 class WorkerSettings:
     """ARQ worker configuration loaded via `arq app.worker.WorkerSettings`."""
 
-    functions: ClassVar[list[Any]] = [run_url_scan_job]
+    functions: ClassVar[list[Any]] = [run_url_scan_job, run_repo_scan_job]
     on_startup = startup
     on_shutdown = shutdown
     redis_settings = RedisSettings.from_dsn(settings.redis_url)
-    job_timeout = 120
+    job_timeout = 180

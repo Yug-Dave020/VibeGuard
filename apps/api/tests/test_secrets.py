@@ -43,8 +43,8 @@ def test_detects_stripe_openai_firebase_and_supabase_service_role_and_redacts() 
     evidences = "\n".join(f.evidence for f in findings)
 
     assert len(findings) == 4
-    assert any(f.severity == Severity.CRITICAL and "Stripe Live Secret Key" in f.evidence for f in findings)
-    assert any(f.severity == Severity.CRITICAL and "OpenAI API Key" in f.evidence for f in findings)
+    assert any(f.severity == Severity.CRITICAL and "Hardcoded Stripe Live Key" in f.evidence for f in findings)
+    assert any(f.severity == Severity.CRITICAL and "Hardcoded OpenAI API Key" in f.evidence for f in findings)
     assert any(f.severity == Severity.CRITICAL and "Supabase service_role Key" in f.evidence for f in findings)
     assert any(f.severity == Severity.MEDIUM and "Firebase API Key" in f.evidence for f in findings)
 
@@ -55,7 +55,44 @@ def test_detects_stripe_openai_firebase_and_supabase_service_role_and_redacts() 
     assert redact_secret(stripe_key) in evidences
 
 
-def test_ignores_low_entropy_placeholder_keys() -> None:
-    bundle = 'const k = "sk-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";'
+def test_ignores_empty_declarations_env_lookups_placeholders_and_plain_urls() -> None:
+    safe_source = (
+        "let supabaseUrl = '';\n"
+        "let supabaseServiceKey = '';\n"
+        "if (line.startsWith('SUPABASE_SERVICE_ROLE_KEY=')) supabaseServiceKey = line.split('=')[1];\n"
+        'const apiUrl = "https://xyzproject.supabase.co";\n'
+        'const secret_key = "";\n'
+        "const jwtSecret = ``;\n"
+        "const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';\n"
+        "const token = import.meta.env.VITE_API_KEY;\n"
+        'const pyKey = os.getenv("OPENAI_API_KEY", "");\n'
+        'const api_secret = "your_api_secret_placeholder_value";\n'
+        'const signing_key = "<YOUR_SIGNING_KEY_HERE>";\n'
+        'const private_key = "****************************";\n'
+        'const k = "sk-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";\n'
+    )
+
     assert shannon_entropy("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") == 0.0
-    assert scan_text_for_secrets(bundle, source_file="bundle.js") == []
+    assert scan_text_for_secrets(safe_source, source_file="lib/supabase.ts") == []
+
+
+def test_detects_high_entropy_generic_secret_and_aws_github_and_credential_url() -> None:
+    high_entropy_val = "vG8kL2pQ9rS4tU7wX1zA6bC3dE5fH0jM"
+    aws_key = "AKIA" + "IOSFODNN7EXAMPLE"[:12] + "9X7K"
+    gh_token = "ghp_" + "aB3dE6fG9hI2jK5lM8nO1pQ4rS7tU0vW3xY6"
+    source = "\n".join(
+        [
+            f'const supabaseServiceKey = "{high_entropy_val}";',
+            f'const aws = "{aws_key}";',
+            f'const gh = "{gh_token}";',
+            'const dbUrl = "postgres://prodadmin:K9x!pQ4mZ8vR2nL@db.prod-host.net:5432/app";',
+        ]
+    )
+
+    findings = scan_text_for_secrets(source, source_file="src/config.ts")
+    evidences = "\n".join(f.evidence for f in findings)
+    assert any(f.severity == Severity.HIGH and "High-Entropy Secret Assigned" in f.evidence for f in findings)
+    assert any(f.severity == Severity.CRITICAL and "Hardcoded AWS Access Key" in f.evidence for f in findings)
+    assert any(f.severity == Severity.CRITICAL and "Hardcoded GitHub Access Token" in f.evidence for f in findings)
+    assert any(f.severity == Severity.HIGH and "URL with Embedded Credentials" in f.evidence for f in findings)
+    assert high_entropy_val not in evidences

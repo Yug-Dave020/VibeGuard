@@ -16,24 +16,16 @@ from security.ssrf import (
 from app.scanner.headers import audit_http_posture
 from app.scanner.js_scraper import scrape_and_scan_js_bundles
 from app.scanner.probes import run_passive_probes
-from app.scanner.scoring import compute_security_scores
 from shared.schemas.finding import (
     Finding,
     ProductUniquenessReport,
     ScanReport,
     ScanStatus,
     SecurityAuditReport,
-    Severity,
 )
+from shared.schemas.scoring import SEVERITY_SORT_ORDER, compute_security_scores
 
 ProgressCallback = Callable[[str, int, str], Awaitable[None]]
-
-_SEVERITY_ORDER: dict[Severity, int] = {
-    Severity.CRITICAL: 0,
-    Severity.HIGH: 1,
-    Severity.MEDIUM: 2,
-    Severity.LOW: 3,
-}
 
 _DEFAULT_HEADERS = {
     "User-Agent": "VibeGuard-Scanner/0.1 (+https://github.com/vibeguard)",
@@ -97,7 +89,7 @@ async def run_live_url_scan(
 
         await emit("scoring", 95, "Calculating security grade and assembling unified ScanReport...")
         all_findings: list[Finding] = posture_findings + secret_findings + probe_findings
-        all_findings.sort(key=lambda f: (_SEVERITY_ORDER[f.severity], f.category, f.source_file))
+        all_findings.sort(key=lambda f: (SEVERITY_SORT_ORDER[f.severity], f.category, f.source_file))
 
         security_score, risk_score, grade, summary = compute_security_scores(all_findings)
 

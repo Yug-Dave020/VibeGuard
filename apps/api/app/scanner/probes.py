@@ -83,6 +83,7 @@ def _check_env_exposure(probe_url: str, resp: SafeHTTPResponse) -> Finding | Non
         return None
     exposed_keys = [key for key, _ in matches[:6]]
     return Finding(
+        title="Exposed File: /.env",
         category="exposed_endpoint",
         cwe="CWE-200",
         severity=Severity.CRITICAL,
@@ -107,6 +108,7 @@ def _check_git_config_exposure(probe_url: str, resp: SafeHTTPResponse) -> Findin
     if "[core]" not in body or ("repositoryformatversion" not in body and "[remote " not in body):
         return None
     return Finding(
+        title="Exposed File: /.git/config",
         category="exposed_endpoint",
         cwe="CWE-538",
         severity=Severity.CRITICAL,
@@ -138,6 +140,7 @@ def _check_swagger_json_exposure(probe_url: str, resp: SafeHTTPResponse) -> Find
     spec_version = str(parsed.get("openapi") or parsed.get("swagger"))
     path_count = len(parsed["paths"]) if isinstance(parsed["paths"], dict) else 0
     return Finding(
+        title="Exposed API Schema: /swagger.json",
         category="exposed_endpoint",
         cwe="CWE-200",
         severity=Severity.MEDIUM,
@@ -177,6 +180,7 @@ def _check_api_docs_exposure(
         evidence = "Public interactive API documentation (Swagger UI / ReDoc) exposed at /api-docs."
 
     return Finding(
+        title="Exposed API Docs: /api-docs",
         category="exposed_endpoint",
         cwe="CWE-200",
         severity=Severity.MEDIUM,

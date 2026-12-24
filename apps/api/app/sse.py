@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
@@ -11,6 +12,28 @@ from typing import Any
 from redis.asyncio import Redis
 
 from shared.schemas.finding import ScanReport, ScanStatus
+
+
+def _archive_key(job_id: str) -> str:
+    return f"vibeguard:scan:{job_id}:archive"
+
+
+async def store_archive_payload(
+    redis: Redis,
+    job_id: str,
+    archive_bytes: bytes,
+    ttl_seconds: int = 600,
+) -> None:
+    encoded = base64.b64encode(archive_bytes).decode("ascii")
+    await redis.set(_archive_key(job_id), encoded, ex=ttl_seconds)
+
+
+async def consume_archive_payload(redis: Redis, job_id: str) -> bytes | None:
+    raw = await redis.get(_archive_key(job_id))
+    await redis.delete(_archive_key(job_id))
+    if not raw:
+        return None
+    return base64.b64decode(raw)
 
 
 def _meta_key(job_id: str) -> str:

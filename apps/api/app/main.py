@@ -9,17 +9,40 @@ from uuid import uuid4
 
 from arq import ArqRedis, create_pool
 from arq.connections import RedisSettings
-from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
+from fastapi import (
+    Depends,
+    FastAPI,
+    File,
+    Form,
+    HTTPException,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from redis.asyncio import Redis
+from scanner_static.ingest import (
+    MAX_ARCHIVE_BYTES,
+    IngestionError,
+    validate_github_repo_url,
+)
 from security.rate_limit import RedisTokenBucketLimiter, extract_client_ip
 from security.ssrf import SSRFBlockedError, validate_and_resolve_url
 
 from app.config import settings
-from app.sse import get_scan_state, init_scan_job, scan_exists, stream_scan_events
+from app.sse import (
+    get_scan_state,
+    init_scan_job,
+    scan_exists,
+    store_archive_payload,
+    stream_scan_events,
+)
 from shared.schemas.finding import ScanStatus
+
+_ZIP_MAGIC_PREFIXES = (b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08")
 
 
 class UrlScanRequest(BaseModel):
@@ -90,6 +113,24 @@ async def get_arq_pool(request: Request) -> ArqRedis:
     return arq_pool
 
 
+async def _enforce_rate_limit(request: Request, response: Response, redis: Redis) -> None:
+    client_ip = extract_client_ip(request)
+    limit_result = await rate_limiter.consume(redis, client_ip)
+    response.headers["X-RateLimit-Limit"] = str(limit_result.limit)
+    response.headers["X-RateLimit-Remaining"] = str(limit_result.remaining)
+
+    if not limit_result.allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Rate limit exceeded. Please wait before starting another scan.",
+            headers={
+                "Retry-After": str(limit_result.retry_after),
+                "X-RateLimit-Limit": str(limit_result.limit),
+                "X-RateLimit-Remaining": "0",
+            },
+        )
+
+
 @app.get("/health", tags=["system"])
 async def health() -> dict[str, str]:
     return {
@@ -113,21 +154,7 @@ async def enqueue_url_scan(
     redis: Annotated[Redis, Depends(get_redis)],
     arq_pool: Annotated[ArqRedis, Depends(get_arq_pool)],
 ) -> EnqueueScanResponse:
-    client_ip = extract_client_ip(request)
-    limit_result = await rate_limiter.consume(redis, client_ip)
-    response.headers["X-RateLimit-Limit"] = str(limit_result.limit)
-    response.headers["X-RateLimit-Remaining"] = str(limit_result.remaining)
-
-    if not limit_result.allowed:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Rate limit exceeded. Please wait before starting another scan.",
-            headers={
-                "Retry-After": str(limit_result.retry_after),
-                "X-RateLimit-Limit": str(limit_result.limit),
-                "X-RateLimit-Remaining": "0",
-            },
-        )
+    await _enforce_rate_limit(request, response, redis)
 
     # Validate target before enqueuing so blocked internal/metadata targets fail fast;
     # the worker re-validates immediately prior to fetching to mitigate DNS rebinding.
@@ -147,6 +174,83 @@ async def enqueue_url_scan(
         job_id=job_id,
         status=ScanStatus.PENDING,
         target=resolved.url,
+        stream_url=f"/api/scans/{job_id}/stream",
+    )
+
+
+@app.post(
+    "/api/scans/repo",
+    response_model=EnqueueScanResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    tags=["scans"],
+)
+async def enqueue_repo_scan(
+    request: Request,
+    response: Response,
+    redis: Annotated[Redis, Depends(get_redis)],
+    arq_pool: Annotated[ArqRedis, Depends(get_arq_pool)],
+    repo_url: Annotated[str | None, Form()] = None,
+    archive: Annotated[UploadFile | None, File()] = None,
+) -> EnqueueScanResponse:
+    await _enforce_rate_limit(request, response, redis)
+
+    cleaned_repo = (repo_url or "").strip() or None
+    has_file = archive is not None and bool(archive.filename)
+
+    if bool(cleaned_repo) == has_file:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Provide either a public GitHub repo_url or an uploaded .zip archive (not both).",
+        )
+
+    job_id = str(uuid4())
+
+    if cleaned_repo is not None:
+        try:
+            normalized_repo = validate_github_repo_url(cleaned_repo)
+        except IngestionError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+        target_label = normalized_repo.removesuffix(".git")
+        await init_scan_job(redis, job_id, target_label, ttl_seconds=settings.scan_ttl_seconds)
+        await arq_pool.enqueue_job("run_repo_scan_job", job_id, target_label, normalized_repo, False)
+        return EnqueueScanResponse(
+            job_id=job_id,
+            status=ScanStatus.PENDING,
+            target=target_label,
+            stream_url=f"/api/scans/{job_id}/stream",
+        )
+
+    assert archive is not None
+    filename = (archive.filename or "archive.zip").strip()
+    if not filename.lower().endswith(".zip"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Only .zip archives are supported for repository uploads.",
+        )
+
+    # Read up to MAX_ARCHIVE_BYTES + 1 to reject oversized uploads before buffering huge payloads.
+    archive_bytes = await archive.read(MAX_ARCHIVE_BYTES + 1)
+    if len(archive_bytes) > MAX_ARCHIVE_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=f"Archive exceeds maximum upload limit of {MAX_ARCHIVE_BYTES // (1024 * 1024)} MB.",
+        )
+    if len(archive_bytes) < 4 or not archive_bytes.startswith(_ZIP_MAGIC_PREFIXES):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Uploaded file does not have a valid ZIP archive header.",
+        )
+
+    target_label = f"zip://{filename}"
+    await init_scan_job(redis, job_id, target_label, ttl_seconds=settings.scan_ttl_seconds)
+    await store_archive_payload(redis, job_id, archive_bytes, ttl_seconds=600)
+    await arq_pool.enqueue_job("run_repo_scan_job", job_id, target_label, None, True)
+
+    return EnqueueScanResponse(
+        job_id=job_id,
+        status=ScanStatus.PENDING,
+        target=target_label,
         stream_url=f"/api/scans/{job_id}/stream",
     )
 
