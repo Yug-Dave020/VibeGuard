@@ -56,6 +56,12 @@
           "title": "Evidence",
           "type": "string"
         },
+        "attack_scenario": {
+          "default": "",
+          "description": "Plain-English step-by-step description of how an attacker can leverage the flaw.",
+          "title": "Attack Scenario",
+          "type": "string"
+        },
         "remediation_strategy": {
           "description": "Actionable technical remediation guidance.",
           "minLength": 1,

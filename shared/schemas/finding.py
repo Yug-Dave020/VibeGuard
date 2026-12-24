@@ -98,6 +98,10 @@ class Finding(BaseModel):
         min_length=1,
         description="Concrete code snippet, header value, or redacted artifact demonstrating the issue.",
     )
+    attack_scenario: str = Field(
+        default="",
+        description="Plain-English step-by-step description of how an attacker can leverage the flaw.",
+    )
     remediation_strategy: str = Field(
         ...,
         min_length=1,
