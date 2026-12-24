@@ -1,0 +1,101 @@
+rules:
+  - id: vibeguard.nextjs.route-handler-missing-auth
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Mutating Next.js App Router route handler performs state or database writes
+      without a visible authentication or session verification check.
+    metadata:
+      title: "Missing Route Auth"
+      category: static_analysis
+      cwe: CWE-306
+      severity: HIGH
+      remediation: >-
+        Verify the caller's session or JWT at the top of the route handler
+        (e.g., auth(), getServerSession(), or supabase.auth.getUser()) and
+        return 401 Unauthorized before performing any mutation.
+      fix_prompt: >-
+        Add an authentication and authorization check at the start of this Next.js
+        App Router handler (returning NextResponse.json({ error: "Unauthorized" },
+        { status: 401 }) when no authenticated user is present) and scope all database
+        writes to the authenticated user's ID.
+    patterns:
+      - pattern-inside: |
+          export async function $METHOD($REQ, ...) {
+            ...
+          }
+      - metavariable-regex:
+          metavariable: $METHOD
+          regex: ^(POST|PUT|PATCH|DELETE)$
+      - pattern-either:
+          - pattern: prisma.$MODEL.$OP(...)
+          - pattern: db.$OP(...)
+          - pattern: supabase.from($TABLE).$OP(...)
+      - pattern-not-inside: |
+          export async function $METHOD($REQ, ...) {
+            ...
+            $AUTH(...)
+            ...
+          }
+      - metavariable-regex:
+          metavariable: $AUTH
+          regex: (auth|getServerSession|getSession|getUser|requireAuth|verifyToken|currentUser)
+
+  - id: vibeguard.nextjs.client-component-server-secret
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Client Component ("use client") references a non-public environment variable
+      or server-only secret/database client, risking secret or server-model leakage.
+    metadata:
+      title: "Client Secret Leak"
+      category: static_analysis
+      cwe: CWE-200
+      severity: CRITICAL
+      remediation: >-
+        Keep server-only secrets, admin SDKs, and raw database models strictly inside
+        Server Components or Route Handlers, and pass only sanitized DTOs to Client Components.
+      fix_prompt: >-
+        Move this server-only secret or database access out of the "use client" component
+        into a Server Component or Route Handler, and pass only minimal, non-sensitive props
+        to the client.
+    patterns:
+      - pattern-inside: |
+          "use client";
+          ...
+      - pattern-either:
+          - pattern: process.env.$SECRET
+          - pattern: supabaseAdmin.$CALL(...)
+          - pattern: prisma.$MODEL.$OP(...)
+      - metavariable-regex:
+          metavariable: $SECRET
+          regex: ^(?!NEXT_PUBLIC_|NODE_ENV)[A-Z0-9_]+$
+
+  - id: vibeguard.nextjs.unvalidated-redirect
+    languages: [typescript, javascript]
+    severity: WARNING
+    message: >-
+      Next.js redirect target is derived directly from user-controlled query parameters
+      without validating that it stays on a trusted relative path or allowlisted origin.
+    metadata:
+      title: "Unvalidated Redirect"
+      category: static_analysis
+      cwe: CWE-601
+      severity: MEDIUM
+      remediation: >-
+        Validate redirect targets so only relative paths starting with a single '/'
+        (not '//') or explicitly allowlisted origins are accepted.
+      fix_prompt: >-
+        Sanitize the redirect query parameter before calling redirect() or
+        NextResponse.redirect() by verifying it starts with '/' and not '//' (or
+        matching against a strict origin allowlist), falling back to '/'.
+    pattern-either:
+      - pattern: |
+          $TARGET = $REQ.nextUrl.searchParams.get(...)
+          ...
+          NextResponse.redirect($TARGET, ...)
+      - pattern: |
+          $TARGET = $PARAMS.get(...)
+          ...
+          redirect($TARGET, ...)
+      - pattern: NextResponse.redirect($REQ.nextUrl.searchParams.get(...), ...)

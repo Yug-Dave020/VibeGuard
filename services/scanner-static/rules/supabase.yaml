@@ -1,0 +1,95 @@
+rules:
+  - id: vibeguard.supabase.raw-sql-interpolation-python
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Raw SQL query constructed with string interpolation or concatenation inside
+      an execute() call, exposing the database to SQL injection.
+    metadata:
+      title: "Raw SQL Interpolation"
+      category: static_analysis
+      cwe: CWE-89
+      severity: CRITICAL
+      remediation: >-
+        Use parameterized queries with bound placeholders instead of formatting
+        variables directly into SQL strings.
+      fix_prompt: >-
+        Refactor this SQL execution to use bound parameters (e.g., cursor.execute(
+        "SELECT ... WHERE id = %s", (value,)) or SQLAlchemy text() with bind params)
+        instead of f-strings or string formatting.
+    pattern-either:
+      - pattern: $CURSOR.execute(f"...")
+      - pattern: $CURSOR.execute("..." % ...)
+      - pattern: $CURSOR.execute("...".format(...))
+      - pattern: $CURSOR.execute("..." + $VAR)
+
+  - id: vibeguard.supabase.raw-sql-interpolation-ts
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Unsafe raw SQL query built via template literal interpolation, allowing SQL injection.
+    metadata:
+      title: "Raw SQL Interpolation"
+      category: static_analysis
+      cwe: CWE-89
+      severity: CRITICAL
+      remediation: >-
+        Use parameterized queries ($queryRaw tagged templates or ORM query builders)
+        instead of interpolating variables into raw SQL strings.
+      fix_prompt: >-
+        Replace $queryRawUnsafe / raw SQL template interpolation with parameterized
+        queries or typed ORM filter methods so user input is never concatenated into SQL.
+    pattern-either:
+      - pattern: $DB.$queryRawUnsafe(`...${$VAR}...`)
+      - pattern: $DB.$executeRawUnsafe(`...${$VAR}...`)
+      - pattern: $DB.query(`...${$VAR}...`)
+
+  - id: vibeguard.supabase.missing-rls-migration
+    languages: [generic]
+    paths:
+      include:
+        - "*.sql"
+    severity: ERROR
+    message: >-
+      SQL migration creates a table without enabling Row Level Security (RLS),
+      leaving Supabase PostgREST tables exposed to unauthorized queries.
+    metadata:
+      title: "Missing RLS"
+      category: static_analysis
+      cwe: CWE-862
+      severity: HIGH
+      remediation: >-
+        Enable Row Level Security with 'ALTER TABLE <schema>.<table> ENABLE ROW LEVEL SECURITY;'
+        and define least-privilege SELECT/INSERT/UPDATE/DELETE policies scoped to auth.uid().
+      fix_prompt: >-
+        Add 'ALTER TABLE ... ENABLE ROW LEVEL SECURITY;' immediately after this
+        CREATE TABLE statement and add explicit RLS policies restricting access to
+        auth.uid() = user_id.
+    patterns:
+      - pattern-regex: (?is)CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:public\.)?[a-zA-Z_][a-zA-Z0-9_]*\s*\(
+      - pattern-not-inside: |
+          ...
+          ENABLE ROW LEVEL SECURITY
+          ...
+
+  - id: vibeguard.supabase.public-write-policy
+    languages: [generic]
+    paths:
+      include:
+        - "*.sql"
+    severity: ERROR
+    message: >-
+      Permissive Supabase RLS write policy uses 'USING (true)' or 'WITH CHECK (true)',
+      allowing public or any authenticated user to write arbitrary rows.
+    metadata:
+      title: "Public Write RLS Policy"
+      category: static_analysis
+      cwe: CWE-732
+      severity: CRITICAL
+      remediation: >-
+        Replace 'true' predicates in INSERT/UPDATE/DELETE/ALL policies with strict
+        ownership checks such as 'auth.uid() = user_id'.
+      fix_prompt: >-
+        Tighten this RLS policy by replacing 'USING (true)' / 'WITH CHECK (true)'
+        with 'auth.uid() = user_id' and restricting the policy TO authenticated.
+    pattern-regex: (?is)CREATE\s+POLICY\s+.+?FOR\s+(?:INSERT|UPDATE|DELETE|ALL).+?(?:USING|WITH\s+CHECK)\s*\(\s*true\s*\)

@@ -1,0 +1,95 @@
+rules:
+  - id: vibeguard.api.fastapi-cors-wildcard-credentials
+    languages: [python]
+    severity: ERROR
+    message: >-
+      FastAPI CORSMiddleware allows wildcard origins ("*") together with
+      allow_credentials=True, enabling cross-origin authenticated data theft.
+    metadata:
+      title: "Wildcard CORS Origin"
+      category: static_analysis
+      cwe: CWE-942
+      severity: HIGH
+      remediation: >-
+        Replace allow_origins=["*"] with an explicit list of trusted frontend origins
+        when allow_credentials=True is enabled.
+      fix_prompt: >-
+        Configure FastAPI CORSMiddleware with an explicit allow_origins allowlist
+        loaded from environment configuration instead of ["*"] while allow_credentials=True.
+    pattern: |
+      $APP.add_middleware(
+        CORSMiddleware,
+        ...,
+        allow_origins=["*", ...],
+        ...,
+        allow_credentials=True,
+        ...
+      )
+
+  - id: vibeguard.api.express-cors-wildcard-credentials
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Express CORS middleware enables credentials with a wildcard or reflected origin,
+      exposing authenticated API responses to untrusted websites.
+    metadata:
+      title: "Wildcard CORS Origin"
+      category: static_analysis
+      cwe: CWE-942
+      severity: HIGH
+      remediation: >-
+        Configure cors() with an explicit allowlist of trusted origins rather than
+        origin: "*" or origin: true when credentials: true is set.
+      fix_prompt: >-
+        Update Express cors() configuration to validate origins against a strict
+        environment-driven allowlist instead of using origin: "*" or origin: true
+        with credentials: true.
+    pattern-either:
+      - pattern: |
+          cors({ ..., origin: "*", ..., credentials: true, ... })
+      - pattern: |
+          cors({ ..., origin: true, ..., credentials: true, ... })
+
+  - id: vibeguard.api.hardcoded-provider-secret
+    languages: [python, typescript, javascript]
+    severity: ERROR
+    message: >-
+      Hardcoded provider API secret detected in source code.
+    metadata:
+      title: "Hardcoded Provider Secret"
+      category: secret_exposure
+      cwe: CWE-798
+      severity: CRITICAL
+      remediation: >-
+        Revoke and rotate the hardcoded credential immediately, remove it from source
+        code, and load the replacement from a server-side environment variable.
+      fix_prompt: >-
+        Remove this hardcoded provider secret from source code, read it from a server-side
+        environment variable, and rotate the exposed credential.
+    patterns:
+      - pattern: $VAR = "$VAL"
+      - metavariable-regex:
+          metavariable: $VAL
+          regex: ^(?:(?:sk|rk)_live_[0-9a-zA-Z]{24,}|sk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{24,}|AKIA[0-9A-Z]{16}|(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36})$
+
+  - id: vibeguard.api.unhandled-model-dump
+    languages: [python]
+    severity: WARNING
+    message: >-
+      Route handler returns an unfiltered model_dump() or __dict__ directly without
+      excluding sensitive fields or defining an explicit response_model.
+    metadata:
+      title: "Unhandled Model Dump"
+      category: static_analysis
+      cwe: CWE-200
+      severity: MEDIUM
+      remediation: >-
+        Define a dedicated public response Pydantic model (response_model=...) or
+        explicitly pass exclude={"password_hash", "secret", ...} when dumping models.
+      fix_prompt: >-
+        Add an explicit public Pydantic response_model to this FastAPI endpoint
+        instead of returning .model_dump() or .__dict__ directly so internal fields
+        cannot leak to callers.
+    pattern-either:
+      - pattern: return $MODEL.model_dump()
+      - pattern: return $MODEL.__dict__
