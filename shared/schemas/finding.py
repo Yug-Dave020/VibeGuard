@@ -66,6 +66,10 @@ class Finding(BaseModel):
         min_length=1,
         description="Unique identifier for the finding.",
     )
+    title: str = Field(
+        default="",
+        description="Concise, human-readable finding title for rapid triage.",
+    )
     category: str = Field(
         ...,
         min_length=1,

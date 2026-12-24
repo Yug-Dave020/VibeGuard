@@ -45,6 +45,12 @@
       "title": "Finding Id",
       "type": "string"
     },
+    "title": {
+      "default": "",
+      "description": "Concise, human-readable finding title for rapid triage.",
+      "title": "Title",
+      "type": "string"
+    },
     "category": {
       "description": "Finding category (e.g., http_posture, secret_exposure, exposed_endpoint, injection).",
       "minLength": 1,
