@@ -25,6 +25,9 @@ SEMGREP_TEST_EXCLUDES: tuple[str, ...] = (
     "*_test.py",
     "*.test.*",
     "*.spec.*",
+    "**/scanner-static/rules/**",
+    "**/scanner_static/rules/**",
+    "**/scanner_static/rule_fallback.py",
 )
 
 _TEST_FILENAME_RE = re.compile(
@@ -32,14 +35,30 @@ _TEST_FILENAME_RE = re.compile(
     re.IGNORECASE,
 )
 
+_RULE_DEFINITION_PATH_RE = re.compile(
+    r"(?:^|/)(?:scanner[-_]static/(?:scanner_static/)?rules/|scanner_static/rule_fallback\.py$)",
+    re.IGNORECASE,
+)
+
+
+def is_rule_definition_path(path: str | Path) -> bool:
+    """Return True if path points to VibeGuard's own static rule definitions."""
+    raw = str(path).strip()
+    if not raw or raw.startswith(("http://", "https://")):
+        return False
+    normalized = raw.replace("\\", "/").lstrip("./")
+    return bool(_RULE_DEFINITION_PATH_RE.search(normalized))
+
 
 def is_test_fixture_path(path: str | Path) -> bool:
-    """Return True if a repository-relative path points to a test directory or test file."""
+    """Return True if a repository-relative path points to a test fixture or rule definition."""
     raw = str(path).strip()
     if not raw or raw.startswith(("http://", "https://")):
         return False
 
     normalized = raw.replace("\\", "/").lstrip("./")
+    if is_rule_definition_path(normalized):
+        return True
     parts = [part for part in normalized.split("/") if part]
     if not parts:
         return False

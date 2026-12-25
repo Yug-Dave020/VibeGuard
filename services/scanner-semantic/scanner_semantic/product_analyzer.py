@@ -33,8 +33,8 @@ _PRODUCT_JSON_EXAMPLE = (
     'automation and richer error boundaries would significantly strengthen differentiation.",'
     '"strengths":["Clear separation between API worker orchestration and UI state",'
     '"Responsive dark-mode layout with accessible keyboard controls"],'
-    '"market_risks":["Landing layout mirrors common v0/Next.js starter templates",'
-    '"Missing explicit error boundaries and offline retry UX"]}'
+    '"market_risks":["Scan history lives only in ephemeral Redis keys, so users lose prior reports after TTL expiry — Mitigation: persist completed ScanReport snapshots in PostgreSQL with shareable permalinks",'
+    '"Single-tenant anonymous sessions limit repeat team workflows — Mitigation: add optional GitHub OAuth and saved workspace watchlists"]}'
 )
 
 PRODUCT_SYSTEM_PROMPT = f"""You are VibeGuard's principal product & engineering reviewer.
@@ -49,7 +49,7 @@ Score each rubric dimension honestly from 0 to 100:
 Output requirements:
 - verdict: Concise executive evaluation in AT MOST 3 sentences.
 - strengths: 2 to 5 concise bullets citing notable implementations and engineering wins grounded in the digest.
-- market_risks: 2 to 5 concise bullets citing functional gaps, missing UX/product guardrails, or scalability/differentiation warnings grounded in the digest.
+- market_risks: 2 to 5 specific, actionable bullets grounded in concrete architectural, UX, or workflow gaps observed in the digest. Each item MUST include a brief mitigation hint formatted as "<specific gap or bottleneck> — Mitigation: <concrete next step>". Never output vague platitudes such as "competition exists", "crowded market", or "needs marketing".
 
 Return ONLY a valid JSON object matching this exact shape:
 {_PRODUCT_JSON_EXAMPLE}

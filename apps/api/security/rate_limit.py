@@ -81,7 +81,7 @@ class RedisTokenBucketLimiter:
         cost: int = 1,
     ) -> RateLimitResult:
         now = time.time()
-        ttl = max(60, int(math.ceil(self.capacity / self.refill_per_sec) * 2))
+        ttl = max(60, math.ceil(self.capacity / self.refill_per_sec) * 2)
         key = f"{self.key_prefix}:{identifier}"
         result = redis_client.eval(
             _TOKEN_BUCKET_LUA,
@@ -104,13 +104,14 @@ class RedisTokenBucketLimiter:
         )
 
 
-def extract_client_ip(request: Request) -> str:
-    """Resolve caller IP from X-Forwarded-For (first hop) or socket peer address."""
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        first_hop = forwarded.split(",")[0].strip()
-        if first_hop:
-            return first_hop
+def extract_client_ip(request: Request, *, trust_proxy_headers: bool = False) -> str:
+    """Resolve caller IP from socket peer address, or X-Forwarded-For only when behind a trusted proxy."""
+    if trust_proxy_headers:
+        forwarded = request.headers.get("x-forwarded-for")
+        if forwarded:
+            first_hop = forwarded.split(",")[0].strip()
+            if first_hop:
+                return first_hop
     if request.client and request.client.host:
         return request.client.host
     return "unknown"

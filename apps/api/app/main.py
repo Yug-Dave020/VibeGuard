@@ -37,9 +37,9 @@ from app.sse import (
     get_cached_scan_job,
     get_scan_state,
     init_scan_job,
-    scan_exists,
     store_archive_payload,
     stream_scan_events,
+    verify_scan_access,
 )
 from shared.schemas.finding import ScanStatus
 
@@ -124,12 +124,13 @@ async def get_arq_pool(request: Request) -> ArqRedis:
 
 
 def _resolve_tenant_scope(request: Request) -> str:
-    # Prefer authenticated tenant identity when present; fall back to caller IP
-    # so Redis scan cache entries are isolated per caller and never leak across tenants.
+    # Prefer server-authenticated tenant identity when present; otherwise bind to the
+    # verified socket peer IP (ignoring untrusted X-Forwarded-For unless proxy trust is enabled).
     auth_tenant = getattr(request.state, "tenant_id", None)
     if isinstance(auth_tenant, str) and auth_tenant.strip():
         return f"tenant:{auth_tenant.strip()}"
-    return f"ip:{extract_client_ip(request)}"
+    client_ip = extract_client_ip(request, trust_proxy_headers=settings.trust_proxy_headers)
+    return f"ip:{client_ip}"
 
 
 async def _enforce_rate_limit(
@@ -139,7 +140,7 @@ async def _enforce_rate_limit(
     limiter: RedisTokenBucketLimiter,
     scan_label: str,
 ) -> None:
-    client_ip = extract_client_ip(request)
+    client_ip = extract_client_ip(request, trust_proxy_headers=settings.trust_proxy_headers)
     limit_result = await limiter.consume(redis, client_ip)
     response.headers["X-RateLimit-Limit"] = str(limit_result.limit)
     response.headers["X-RateLimit-Remaining"] = str(limit_result.remaining)
@@ -326,8 +327,21 @@ async def enqueue_repo_scan(
         ttl_seconds=settings.scan_ttl_seconds,
         tenant_scope=tenant_scope,
     )
-    await store_archive_payload(redis, job_id, archive_bytes, ttl_seconds=600)
-    await arq_pool.enqueue_job("run_repo_scan_job", job_id, target_label, None, True)
+    await store_archive_payload(
+        redis,
+        job_id,
+        archive_bytes,
+        tenant_scope=tenant_scope,
+        ttl_seconds=600,
+    )
+    await arq_pool.enqueue_job(
+        "run_repo_scan_job",
+        job_id,
+        target_label,
+        None,
+        True,
+        tenant_scope,
+    )
 
     return EnqueueScanResponse(
         job_id=job_id,
@@ -340,9 +354,11 @@ async def enqueue_repo_scan(
 @app.get("/api/scans/{job_id}/stream", tags=["scans"])
 async def stream_url_scan(
     job_id: str,
+    request: Request,
     redis: Annotated[Redis, Depends(get_redis)],
 ) -> StreamingResponse:
-    if not await scan_exists(redis, job_id):
+    tenant_scope = _resolve_tenant_scope(request)
+    if not await verify_scan_access(redis, job_id, tenant_scope=tenant_scope):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Scan job not found.")
 
     return StreamingResponse(
@@ -359,9 +375,11 @@ async def stream_url_scan(
 @app.get("/api/scans/{job_id}", tags=["scans"])
 async def get_url_scan(
     job_id: str,
+    request: Request,
     redis: Annotated[Redis, Depends(get_redis)],
 ) -> dict[str, Any]:
-    state = await get_scan_state(redis, job_id)
+    tenant_scope = _resolve_tenant_scope(request)
+    state = await get_scan_state(redis, job_id, tenant_scope=tenant_scope)
     if state is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Scan job not found.")
     return state

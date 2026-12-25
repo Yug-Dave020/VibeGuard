@@ -456,7 +456,12 @@ export function ScannerDashboard({ apiBaseUrl }: ScannerDashboardProps) {
             className="mt-8 space-y-5"
           >
             {activeTab === "security" ? (
-              <>
+              <div
+                id="report-panel-security"
+                role="tabpanel"
+                aria-labelledby="report-tab-security"
+                className="space-y-5"
+              >
                 <TelemetryStrip
                   report={report}
                   latencyMs={latencyMs}
@@ -474,18 +479,29 @@ export function ScannerDashboard({ apiBaseUrl }: ScannerDashboardProps) {
                   copiedFindingId={copiedFindingId}
                   onCopyFixPrompt={handleCopyFixPrompt}
                 />
-              </>
+              </div>
             ) : (
-              <ProductReportView
-                report={report.product_uniqueness_report}
-                target={report.target}
-                hasScan
-                onRunSample={handleRunSample}
-              />
+              <div
+                id="report-panel-product"
+                role="tabpanel"
+                aria-labelledby="report-tab-product"
+              >
+                <ProductReportView
+                  report={report.product_uniqueness_report}
+                  target={report.target}
+                  hasScan
+                  onRunSample={handleRunSample}
+                />
+              </div>
             )}
           </motion.div>
         ) : activeTab === "product" && !isScanning ? (
-          <div className="mt-8">
+          <div
+            id="report-panel-product"
+            role="tabpanel"
+            aria-labelledby="report-tab-product"
+            className="mt-8"
+          >
             <ProductReportView
               report={null}
               target={null}

@@ -52,6 +52,12 @@ class FakeRedis:
     async def get(self, key: str) -> str | None:
         return self.kv.get(key)
 
+    async def delete(self, key: str) -> int:
+        return 1 if self.kv.pop(key, None) is not None else 0
+
+    async def getdel(self, key: str) -> str | None:
+        return self.kv.pop(key, None)
+
     async def exists(self, key: str) -> int:
         return 1 if key in self.kv else 0
 
@@ -187,7 +193,12 @@ async def test_enqueue_ssrf_block_rate_limit_and_sse_stream(monkeypatch: pytest.
 
 @pytest.mark.asyncio
 async def test_repo_rate_limiting_caching_and_force_rescan(monkeypatch: pytest.MonkeyPatch) -> None:
-    from app.sse import cache_completed_scan_job
+    from app.sse import (
+        cache_completed_scan_job,
+        consume_archive_payload,
+        init_scan_job,
+        store_archive_payload,
+    )
     from app.worker import WorkerSettings
 
     # Verify ARQ WorkerSettings enforces an explicit hard timeout on run_repo_scan_job.
@@ -197,8 +208,9 @@ async def test_repo_rate_limiting_caching_and_force_rescan(monkeypatch: pytest.M
     fake_redis = FakeRedis()
     fake_arq = FakeArqPool()
 
-    monkeypatch.setattr("app.main.repo_rate_limiter.capacity", 3)
-    monkeypatch.setattr("app.main.repo_rate_limiter.refill_per_sec", 3.0 / 3600.0)
+    monkeypatch.setattr("app.main.repo_rate_limiter.capacity", 4)
+    monkeypatch.setattr("app.main.repo_rate_limiter.refill_per_sec", 4.0 / 3600.0)
+    monkeypatch.setattr("app.main.settings.trust_proxy_headers", False)
 
     app.dependency_overrides[get_redis] = lambda: fake_redis
     app.dependency_overrides[get_arq_pool] = lambda: fake_arq
@@ -246,7 +258,18 @@ async def test_repo_rate_limiting_caching_and_force_rescan(monkeypatch: pytest.M
             assert second_body["status"] == "COMPLETED"
             assert len(fake_arq.enqueued) == 1
 
-            # 2b. Different caller/tenant IP must NOT receive the first caller's cached job_id.
+            # 2b. With trust_proxy_headers=False (default), spoofed X-Forwarded-For cannot change scope.
+            spoofed = await client.post(
+                "/api/scans/repo",
+                data={"repo_url": "https://github.com/vercel/next.js/"},
+                headers={"X-Forwarded-For": "203.0.113.99"},
+            )
+            assert spoofed.status_code == 202
+            assert spoofed.json()["cached"] is True
+            assert len(fake_arq.enqueued) == 1
+
+            # 2c. Behind a trusted proxy, a distinct tenant IP is strictly isolated (no cache leak or IDOR).
+            monkeypatch.setattr("app.main.settings.trust_proxy_headers", True)
             other_tenant = await client.post(
                 "/api/scans/repo",
                 data={"repo_url": "https://github.com/vercel/next.js/"},
@@ -257,6 +280,35 @@ async def test_repo_rate_limiting_caching_and_force_rescan(monkeypatch: pytest.M
             assert other_body["cached"] is False
             assert other_body["job_id"] != first_job_id
             assert len(fake_arq.enqueued) == 2
+
+            cross_tenant_get = await client.get(
+                f"/api/scans/{first_job_id}",
+                headers={"X-Forwarded-For": "203.0.113.99"},
+            )
+            assert cross_tenant_get.status_code == 404
+
+            # Verify archive payload consumption is strictly tenant-scoped and atomic.
+            await init_scan_job(fake_redis, "arch-job-1", "zip://a.zip", tenant_scope="ip:127.0.0.1")  # type: ignore[arg-type]
+            await store_archive_payload(
+                fake_redis,  # type: ignore[arg-type]
+                "arch-job-1",
+                b"PK\x03\x04demo",
+                tenant_scope="ip:127.0.0.1",
+            )
+            assert (
+                await consume_archive_payload(fake_redis, "arch-job-1", tenant_scope="ip:203.0.113.99")  # type: ignore[arg-type]
+                is None
+            )
+            assert (
+                await consume_archive_payload(fake_redis, "arch-job-1", tenant_scope="ip:127.0.0.1")  # type: ignore[arg-type]
+                == b"PK\x03\x04demo"
+            )
+            assert (
+                await consume_archive_payload(fake_redis, "arch-job-1", tenant_scope="ip:127.0.0.1")  # type: ignore[arg-type]
+                is None
+            )
+
+            monkeypatch.setattr("app.main.settings.trust_proxy_headers", False)
 
             # 3. force_rescan=true bypasses cache and enqueues a fresh worker job.
             forced = await client.post(
@@ -269,7 +321,7 @@ async def test_repo_rate_limiting_caching_and_force_rescan(monkeypatch: pytest.M
             assert forced_body["job_id"] != first_job_id
             assert len(fake_arq.enqueued) == 3
 
-            # 4. Fourth request from same IP exceeds repo hourly limit -> 429 + Retry-After.
+            # 4. Fifth request from same IP exceeds repo hourly limit -> 429 + Retry-After.
             throttled = await client.post("/api/scans/repo", data={"repo_url": "https://github.com/vercel/next.js"})
             assert throttled.status_code == 429
             assert "Retry-After" in throttled.headers

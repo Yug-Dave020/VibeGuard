@@ -123,7 +123,11 @@ async def run_repo_scan_job(
 
     archive_bytes: bytes | None = None
     if has_archive:
-        archive_bytes = await consume_archive_payload(redis, job_id)
+        archive_bytes = (
+            await consume_archive_payload(redis, job_id, tenant_scope=tenant_scope)
+            if tenant_scope
+            else None
+        )
         if not archive_bytes:
             msg = "Uploaded archive payload expired or was missing before worker execution."
             await mark_scan_failed(redis, job_id, msg, ttl_seconds=ttl)

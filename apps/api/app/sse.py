@@ -5,8 +5,11 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
+import hmac
+import inspect
 import json
-from collections.abc import AsyncIterator
+import re
+from collections.abc import AsyncIterator, Awaitable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -14,9 +17,16 @@ from redis.asyncio import Redis
 
 from shared.schemas.finding import ScanReport, ScanStatus
 
+_VALID_JOB_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
-def _archive_key(job_id: str) -> str:
-    return f"vibeguard:scan:{job_id}:archive"
+
+def _is_valid_job_id(job_id: str) -> bool:
+    return bool(_VALID_JOB_ID_RE.match(job_id))
+
+
+def _archive_key(job_id: str, tenant_scope: str) -> str:
+    tenant_digest = hash_tenant_scope(tenant_scope)
+    return f"vibeguard:scan:{tenant_digest}:{job_id}:archive"
 
 
 def normalize_cache_target(scan_type: str, target: str) -> str:
@@ -64,17 +74,20 @@ async def get_cached_scan_job(
     if not tenant_scope.strip():
         return None
     cached_job_id = await redis.get(_cache_key(scan_type, target, tenant_scope))
-    if not cached_job_id:
+    if not cached_job_id or not _is_valid_job_id(cached_job_id):
         return None
+    # Fail closed: require matching tenant_scope metadata on the cached job before returning it.
     meta_raw = await redis.get(_meta_key(cached_job_id))
-    if meta_raw:
-        try:
-            meta_data = json.loads(meta_raw)
-        except ValueError:
-            return None
-        recorded_scope = meta_data.get("tenant_scope")
-        if recorded_scope and recorded_scope != hash_tenant_scope(tenant_scope):
-            return None
+    if not meta_raw:
+        return None
+    try:
+        meta_data = json.loads(meta_raw)
+    except ValueError:
+        return None
+    recorded_scope = meta_data.get("tenant_scope")
+    expected_scope = hash_tenant_scope(tenant_scope)
+    if not isinstance(recorded_scope, str) or not hmac.compare_digest(recorded_scope, expected_scope):
+        return None
     report_raw = await redis.get(_report_key(cached_job_id))
     if not report_raw:
         return None
@@ -91,18 +104,57 @@ async def store_archive_payload(
     redis: Redis,
     job_id: str,
     archive_bytes: bytes,
+    *,
+    tenant_scope: str,
     ttl_seconds: int = 600,
 ) -> None:
+    if not _is_valid_job_id(job_id) or not tenant_scope.strip():
+        raise ValueError("Valid job_id and non-empty tenant_scope are required.")
     encoded = base64.b64encode(archive_bytes).decode("ascii")
-    await redis.set(_archive_key(job_id), encoded, ex=ttl_seconds)
+    await redis.set(_archive_key(job_id, tenant_scope), encoded, ex=ttl_seconds)
 
 
-async def consume_archive_payload(redis: Redis, job_id: str) -> bytes | None:
-    raw = await redis.get(_archive_key(job_id))
-    await redis.delete(_archive_key(job_id))
+async def consume_archive_payload(
+    redis: Redis,
+    job_id: str,
+    *,
+    tenant_scope: str,
+) -> bytes | None:
+    if not _is_valid_job_id(job_id) or not tenant_scope.strip():
+        return None
+    if not await verify_scan_access(redis, job_id, tenant_scope=tenant_scope):
+        return None
+    archive_key = _archive_key(job_id, tenant_scope)
+    getdel = getattr(redis, "getdel", None)
+    if callable(getdel):
+        raw = await getdel(archive_key)
+    else:
+        raw = await redis.get(archive_key)
+        await redis.delete(archive_key)
     if not raw:
         return None
     return base64.b64decode(raw)
+
+
+async def verify_scan_access(
+    redis: Redis,
+    job_id: str,
+    *,
+    tenant_scope: str,
+) -> bool:
+    if not _is_valid_job_id(job_id) or not tenant_scope.strip():
+        return False
+    meta_raw = await redis.get(_meta_key(job_id))
+    if not meta_raw:
+        return False
+    try:
+        meta_data = json.loads(meta_raw)
+    except ValueError:
+        return False
+    recorded_scope = meta_data.get("tenant_scope")
+    if not isinstance(recorded_scope, str):
+        return False
+    return hmac.compare_digest(recorded_scope, hash_tenant_scope(tenant_scope))
 
 
 def _meta_key(job_id: str) -> str:
@@ -167,6 +219,10 @@ async def init_scan_job(
     )
 
 
+async def _resolve_redis(value: Awaitable[Any] | Any) -> Any:
+    return await value if inspect.isawaitable(value) else value
+
+
 async def publish_scan_event(
     redis: Redis,
     job_id: str,
@@ -176,7 +232,7 @@ async def publish_scan_event(
 ) -> int:
     seq = int(await redis.incr(_seq_key(job_id)))
     envelope = json.dumps({"seq": seq, "event": event_name, "data": data})
-    await redis.rpush(_events_key(job_id), envelope)
+    await _resolve_redis(redis.rpush(_events_key(job_id), envelope))
     await redis.expire(_events_key(job_id), ttl_seconds)
     await redis.expire(_seq_key(job_id), ttl_seconds)
     await redis.publish(_pubsub_channel(job_id), envelope)
@@ -229,19 +285,28 @@ async def mark_scan_failed(
     )
 
 
-async def get_scan_state(redis: Redis, job_id: str) -> dict[str, Any] | None:
+async def get_scan_state(
+    redis: Redis,
+    job_id: str,
+    *,
+    tenant_scope: str | None = None,
+) -> dict[str, Any] | None:
+    if not _is_valid_job_id(job_id):
+        return None
     meta_raw = await redis.get(_meta_key(job_id))
     if not meta_raw:
         return None
     meta: dict[str, Any] = json.loads(meta_raw)
+    if tenant_scope is not None:
+        recorded_scope = meta.get("tenant_scope")
+        if not isinstance(recorded_scope, str) or not hmac.compare_digest(
+            recorded_scope, hash_tenant_scope(tenant_scope)
+        ):
+            return None
     report_raw = await redis.get(_report_key(job_id))
     if report_raw:
         meta["report"] = json.loads(report_raw)
     return meta
-
-
-async def scan_exists(redis: Redis, job_id: str) -> bool:
-    return bool(await redis.exists(_meta_key(job_id)))
 
 
 async def stream_scan_events(
@@ -258,7 +323,7 @@ async def stream_scan_events(
     terminal_events = {"complete", "error"}
 
     try:
-        backlog = await redis.lrange(_events_key(job_id), 0, -1)
+        backlog: list[str] = await _resolve_redis(redis.lrange(_events_key(job_id), 0, -1))
         for raw_item in backlog:
             item = json.loads(raw_item)
             seq = int(item["seq"])

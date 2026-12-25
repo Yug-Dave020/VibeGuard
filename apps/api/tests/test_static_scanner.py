@@ -124,6 +124,14 @@ async def test_static_and_secret_scanners_ignore_test_fixtures() -> None:
             f'export const k = "{stripe_key}";\n',
         )
         zf.writestr(
+            "demo/services/scanner-static/scanner_static/rule_fallback.py",
+            'MSG = \'FastAPI CORSMiddleware allows wildcard allow_origins=["*"] with allow_credentials=True.\'\n',
+        )
+        zf.writestr(
+            "demo/services/scanner-static/rules/api_frameworks.yaml",
+            'pattern: allow_origins=["*", ...], allow_credentials=True\n',
+        )
+        zf.writestr(
             "demo/src/clean.ts",
             "export const ok = true;\n",
         )
@@ -171,7 +179,7 @@ async def test_post_scans_repo_git_and_zip_multipart(monkeypatch: pytest.MonkeyP
             assert ok_zip.status_code == 202
             zip_body = ok_zip.json()
             assert zip_body["target"] == "zip://demo.zip"
-            assert f"vibeguard:scan:{zip_body['job_id']}:archive" in fake_redis.kv
+            assert any(k.endswith(f":{zip_body['job_id']}:archive") for k in fake_redis.kv)
 
             # 4. Non-ZIP file upload is rejected with 400.
             bad_zip = await client.post(

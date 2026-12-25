@@ -66,7 +66,7 @@ _TS_RAW_SQL_RE = re.compile(
 )
 
 _FASTAPI_CORS_RE = re.compile(
-    r"(?s)CORSMiddleware.*?allow_origins\s*=\s*\[\s*[\"']\*[\"'].*?allow_credentials\s*=\s*True",
+    r"""(?s)add_middleware\s*\(\s*CORSMiddleware\s*,[^)]*allow_origins\s*=\s*\[\s*["']\*["'][^)]*allow_credentials\s*=\s*True""",
 )
 _EXPRESS_CORS_RE = re.compile(
     r"""(?s)cors\s*\(\s*\{[^}]*origin\s*:\s*(?:["']\*["']|true)[^}]*credentials\s*:\s*true""",

@@ -37,7 +37,8 @@ export function TopNav({
           </span>
         </div>
 
-        <nav
+        <div
+          role="tablist"
           aria-label="Report views"
           className="flex items-center rounded-lg border border-white/[0.08] bg-[#0F1012] p-0.5"
         >
@@ -46,9 +47,14 @@ export function TopNav({
             return (
               <button
                 key={tab.id}
+                id={`report-tab-${tab.id}`}
+                role="tab"
                 type="button"
+                aria-selected={isActive}
+                aria-controls={`report-panel-${tab.id}`}
+                tabIndex={isActive ? 0 : -1}
                 onClick={() => onTabChange(tab.id)}
-                className={`relative rounded-md px-3 py-1 text-xs font-medium transition-colors duration-150 ${
+                className={`relative rounded-md px-3 py-1 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5E6AD2] ${
                   isActive
                     ? "text-[#F7F8F8]"
                     : "text-[#8A8F98] hover:text-[#F7F8F8]"
@@ -78,7 +84,7 @@ export function TopNav({
               </button>
             );
           })}
-        </nav>
+        </div>
 
         <button
           type="button"
