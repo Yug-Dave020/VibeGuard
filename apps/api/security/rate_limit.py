@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
+import inspect
 import math
 import time
+from collections.abc import Awaitable
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Protocol
 
 from fastapi import Request
 
 
 class RedisEvalClient(Protocol):
-    async def eval(self, script: str, numkeys: int, *keys_and_args: object) -> object: ...
+    def eval(self, script: str, numkeys: int, *keys_and_args: str) -> Awaitable[Any] | Any: ...
 
 
 _TOKEN_BUCKET_LUA = """
@@ -81,16 +83,17 @@ class RedisTokenBucketLimiter:
         now = time.time()
         ttl = max(60, int(math.ceil(self.capacity / self.refill_per_sec) * 2))
         key = f"{self.key_prefix}:{identifier}"
-        raw = await redis_client.eval(
+        result = redis_client.eval(
             _TOKEN_BUCKET_LUA,
             1,
             key,
-            self.capacity,
-            self.refill_per_sec,
-            now,
-            cost,
-            ttl,
+            str(self.capacity),
+            str(self.refill_per_sec),
+            str(now),
+            str(cost),
+            str(ttl),
         )
+        raw = await result if inspect.isawaitable(result) else result
         allowed_int, remaining_int, retry_str = raw  # type: ignore[misc]
         retry_after = max(1, math.ceil(float(retry_str))) if not int(allowed_int) else 0
         return RateLimitResult(

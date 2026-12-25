@@ -56,6 +56,7 @@ export interface EnqueueScanResponse {
   status: ScanStatus;
   target: string;
   stream_url: string;
+  cached?: boolean;
 }
 
 export interface ScanProgressEvent {

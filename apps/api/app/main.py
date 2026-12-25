@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import Annotated, Any
 from uuid import uuid4
@@ -34,6 +34,7 @@ from security.ssrf import SSRFBlockedError, validate_and_resolve_url
 
 from app.config import settings
 from app.sse import (
+    get_cached_scan_job,
     get_scan_state,
     init_scan_job,
     scan_exists,
@@ -49,6 +50,7 @@ class UrlScanRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     url: str = Field(..., min_length=4, max_length=2048, description="Public http(s) URL to scan.")
+    force_rescan: bool = Field(default=False, description="Bypass Redis scan cache and run a fresh scan.")
 
 
 class EnqueueScanResponse(BaseModel):
@@ -58,16 +60,24 @@ class EnqueueScanResponse(BaseModel):
     status: ScanStatus
     target: str
     stream_url: str
+    cached: bool = False
 
 
-rate_limiter = RedisTokenBucketLimiter(
-    capacity=settings.rate_limit_capacity,
-    refill_per_sec=settings.rate_limit_refill_per_sec,
+url_rate_limiter = RedisTokenBucketLimiter(
+    capacity=settings.rate_limit_url_scans_per_hour,
+    refill_per_sec=settings.rate_limit_url_scans_per_hour / 3600.0,
+    key_prefix="vibeguard:ratelimit:url",
+)
+
+repo_rate_limiter = RedisTokenBucketLimiter(
+    capacity=settings.rate_limit_repo_scans_per_hour,
+    refill_per_sec=settings.rate_limit_repo_scans_per_hour / 3600.0,
+    key_prefix="vibeguard:ratelimit:repo",
 )
 
 
 @asynccontextmanager
-async def lifespan(application: FastAPI) -> AsyncIterator[None]:
+async def lifespan(application: FastAPI) -> AsyncGenerator[None, None]:
     application.state.redis = Redis.from_url(settings.redis_url, decode_responses=True)
     application.state.arq_pool = None
     try:
@@ -113,16 +123,25 @@ async def get_arq_pool(request: Request) -> ArqRedis:
     return arq_pool
 
 
-async def _enforce_rate_limit(request: Request, response: Response, redis: Redis) -> None:
+async def _enforce_rate_limit(
+    request: Request,
+    response: Response,
+    redis: Redis,
+    limiter: RedisTokenBucketLimiter,
+    scan_label: str,
+) -> None:
     client_ip = extract_client_ip(request)
-    limit_result = await rate_limiter.consume(redis, client_ip)
+    limit_result = await limiter.consume(redis, client_ip)
     response.headers["X-RateLimit-Limit"] = str(limit_result.limit)
     response.headers["X-RateLimit-Remaining"] = str(limit_result.remaining)
 
     if not limit_result.allowed:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Rate limit exceeded. Please wait before starting another scan.",
+            detail=(
+                f"Rate limit exceeded for {scan_label} scans ({limit_result.limit}/hour per IP). "
+                f"Try again in {limit_result.retry_after}s."
+            ),
             headers={
                 "Retry-After": str(limit_result.retry_after),
                 "X-RateLimit-Limit": str(limit_result.limit),
@@ -154,7 +173,7 @@ async def enqueue_url_scan(
     redis: Annotated[Redis, Depends(get_redis)],
     arq_pool: Annotated[ArqRedis, Depends(get_arq_pool)],
 ) -> EnqueueScanResponse:
-    await _enforce_rate_limit(request, response, redis)
+    await _enforce_rate_limit(request, response, redis, url_rate_limiter, "URL")
 
     # Validate target before enqueuing so blocked internal/metadata targets fail fast;
     # the worker re-validates immediately prior to fetching to mitigate DNS rebinding.
@@ -165,6 +184,17 @@ async def enqueue_url_scan(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(exc),
         ) from exc
+
+    if not payload.force_rescan:
+        cached_job_id = await get_cached_scan_job(redis, "url", resolved.url)
+        if cached_job_id:
+            return EnqueueScanResponse(
+                job_id=cached_job_id,
+                status=ScanStatus.COMPLETED,
+                target=resolved.url,
+                stream_url=f"/api/scans/{cached_job_id}/stream",
+                cached=True,
+            )
 
     job_id = str(uuid4())
     await init_scan_job(redis, job_id, resolved.url, ttl_seconds=settings.scan_ttl_seconds)
@@ -191,8 +221,9 @@ async def enqueue_repo_scan(
     arq_pool: Annotated[ArqRedis, Depends(get_arq_pool)],
     repo_url: Annotated[str | None, Form()] = None,
     archive: Annotated[UploadFile | None, File()] = None,
+    force_rescan: Annotated[bool, Form()] = False,
 ) -> EnqueueScanResponse:
-    await _enforce_rate_limit(request, response, redis)
+    await _enforce_rate_limit(request, response, redis, repo_rate_limiter, "repository")
 
     cleaned_repo = (repo_url or "").strip() or None
     has_file = archive is not None and bool(archive.filename)
@@ -203,8 +234,6 @@ async def enqueue_repo_scan(
             detail="Provide either a public GitHub repo_url or an uploaded .zip archive (not both).",
         )
 
-    job_id = str(uuid4())
-
     if cleaned_repo is not None:
         try:
             normalized_repo = validate_github_repo_url(cleaned_repo)
@@ -212,6 +241,18 @@ async def enqueue_repo_scan(
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
         target_label = normalized_repo.removesuffix(".git")
+        if not force_rescan:
+            cached_job_id = await get_cached_scan_job(redis, "repo", normalized_repo)
+            if cached_job_id:
+                return EnqueueScanResponse(
+                    job_id=cached_job_id,
+                    status=ScanStatus.COMPLETED,
+                    target=target_label,
+                    stream_url=f"/api/scans/{cached_job_id}/stream",
+                    cached=True,
+                )
+
+        job_id = str(uuid4())
         await init_scan_job(redis, job_id, target_label, ttl_seconds=settings.scan_ttl_seconds)
         await arq_pool.enqueue_job("run_repo_scan_job", job_id, target_label, normalized_repo, False)
         return EnqueueScanResponse(
@@ -242,6 +283,7 @@ async def enqueue_repo_scan(
             detail="Uploaded file does not have a valid ZIP archive header.",
         )
 
+    job_id = str(uuid4())
     target_label = f"zip://{filename}"
     await init_scan_job(redis, job_id, target_label, ttl_seconds=settings.scan_ttl_seconds)
     await store_archive_payload(redis, job_id, archive_bytes, ttl_seconds=600)

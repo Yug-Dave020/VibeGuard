@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hashlib
 import json
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
@@ -16,6 +17,51 @@ from shared.schemas.finding import ScanReport, ScanStatus
 
 def _archive_key(job_id: str) -> str:
     return f"vibeguard:scan:{job_id}:archive"
+
+
+def normalize_cache_target(scan_type: str, target: str) -> str:
+    cleaned = target.strip().lower().rstrip("/")
+    if scan_type == "repo":
+        cleaned = cleaned.removesuffix(".git")
+    return cleaned
+
+
+def _cache_key(scan_type: str, target: str) -> str:
+    normalized = normalize_cache_target(scan_type, target)
+    digest = hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+    return f"vibeguard:cache:{scan_type}:{digest}"
+
+
+async def cache_completed_scan_job(
+    redis: Redis,
+    scan_type: str,
+    target: str,
+    job_id: str,
+    ttl_seconds: int = 3600,
+) -> None:
+    if ttl_seconds <= 0:
+        return
+    await redis.set(_cache_key(scan_type, target), job_id, ex=ttl_seconds)
+
+
+async def get_cached_scan_job(
+    redis: Redis,
+    scan_type: str,
+    target: str,
+) -> str | None:
+    cached_job_id = await redis.get(_cache_key(scan_type, target))
+    if not cached_job_id:
+        return None
+    report_raw = await redis.get(_report_key(cached_job_id))
+    if not report_raw:
+        return None
+    try:
+        report_data = json.loads(report_raw)
+    except ValueError:
+        return None
+    if report_data.get("status") != ScanStatus.COMPLETED.value:
+        return None
+    return cached_job_id
 
 
 async def store_archive_payload(

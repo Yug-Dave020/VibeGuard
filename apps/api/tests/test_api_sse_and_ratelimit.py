@@ -127,8 +127,8 @@ async def test_enqueue_ssrf_block_rate_limit_and_sse_stream(monkeypatch: pytest.
         return await validate_and_resolve_url(raw_url, resolver=_resolver)
 
     monkeypatch.setattr("app.main.validate_and_resolve_url", _fake_validate)
-    monkeypatch.setattr("app.main.rate_limiter.capacity", 2)
-    monkeypatch.setattr("app.main.rate_limiter.refill_per_sec", 0.01)
+    monkeypatch.setattr("app.main.url_rate_limiter.capacity", 2)
+    monkeypatch.setattr("app.main.url_rate_limiter.refill_per_sec", 0.001)
 
     app.dependency_overrides[get_redis] = lambda: fake_redis
     app.dependency_overrides[get_arq_pool] = lambda: fake_arq
@@ -181,5 +181,85 @@ async def test_enqueue_ssrf_block_rate_limit_and_sse_stream(monkeypatch: pytest.
             streamed_report = json.loads(complete_chunk)
             assert streamed_report["scan_id"] == job_id
             assert streamed_report["security_audit"]["grade"] == "A"
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_repo_rate_limiting_caching_and_force_rescan(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.sse import cache_completed_scan_job
+    from app.worker import WorkerSettings
+
+    # Verify ARQ WorkerSettings enforces an explicit hard timeout on run_repo_scan_job.
+    repo_fn = next(fn for fn in WorkerSettings.functions if fn.coroutine.__name__ == "run_repo_scan_job")
+    assert repo_fn.timeout_s is not None and repo_fn.timeout_s > 0
+
+    fake_redis = FakeRedis()
+    fake_arq = FakeArqPool()
+
+    monkeypatch.setattr("app.main.repo_rate_limiter.capacity", 3)
+    monkeypatch.setattr("app.main.repo_rate_limiter.refill_per_sec", 3.0 / 3600.0)
+
+    app.dependency_overrides[get_redis] = lambda: fake_redis
+    app.dependency_overrides[get_arq_pool] = lambda: fake_arq
+
+    try:
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            # 1. First repo scan enqueues a new worker job.
+            first = await client.post("/api/scans/repo", data={"repo_url": "https://github.com/vercel/next.js"})
+            assert first.status_code == 202
+            first_body = first.json()
+            assert first_body["cached"] is False
+            first_job_id = first_body["job_id"]
+            assert len(fake_arq.enqueued) == 1
+
+            # Simulate worker finishing and populating Redis cache.
+            report = ScanReport(
+                scan_id=first_job_id,
+                target="https://github.com/vercel/next.js",
+                status=ScanStatus.COMPLETED,
+                security_audit=SecurityAuditReport(
+                    overall_risk_score=10.0,
+                    security_score=90.0,
+                    grade=SecurityGrade.A,
+                    summary="Grade A",
+                    findings=[],
+                ),
+            )
+            await save_scan_report(fake_redis, first_job_id, report)  # type: ignore[arg-type]
+            await cache_completed_scan_job(
+                fake_redis,  # type: ignore[arg-type]
+                "repo",
+                "https://github.com/vercel/next.js.git",
+                first_job_id,
+                ttl_seconds=3600,
+            )
+
+            # 2. Second scan of same normalized repo hits Redis cache without enqueuing a new job.
+            second = await client.post("/api/scans/repo", data={"repo_url": "https://github.com/vercel/next.js/"})
+            assert second.status_code == 202
+            second_body = second.json()
+            assert second_body["cached"] is True
+            assert second_body["job_id"] == first_job_id
+            assert second_body["status"] == "COMPLETED"
+            assert len(fake_arq.enqueued) == 1
+
+            # 3. force_rescan=true bypasses cache and enqueues a fresh worker job.
+            forced = await client.post(
+                "/api/scans/repo",
+                data={"repo_url": "https://github.com/vercel/next.js", "force_rescan": "true"},
+            )
+            assert forced.status_code == 202
+            forced_body = forced.json()
+            assert forced_body["cached"] is False
+            assert forced_body["job_id"] != first_job_id
+            assert len(fake_arq.enqueued) == 2
+
+            # 4. Fourth request from same IP exceeds repo hourly limit -> 429 + Retry-After.
+            throttled = await client.post("/api/scans/repo", data={"repo_url": "https://github.com/vercel/next.js"})
+            assert throttled.status_code == 429
+            assert "Retry-After" in throttled.headers
+            assert "Rate limit exceeded" in throttled.json()["detail"]
     finally:
         app.dependency_overrides.clear()

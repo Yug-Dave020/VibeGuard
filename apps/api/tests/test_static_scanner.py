@@ -102,7 +102,7 @@ async def test_post_scans_repo_git_and_zip_multipart(monkeypatch: pytest.MonkeyP
     fake_redis = FakeRedis()
     fake_arq = FakeArqPool()
 
-    monkeypatch.setattr("app.main.rate_limiter.capacity", 10)
+    monkeypatch.setattr("app.main.repo_rate_limiter.capacity", 10)
     app.dependency_overrides[get_redis] = lambda: fake_redis
     app.dependency_overrides[get_arq_pool] = lambda: fake_arq
 

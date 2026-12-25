@@ -40,6 +40,9 @@ services:
       DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://vibeguard:vibeguard_dev_password@postgres:5432/vibeguard}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+      RATE_LIMIT_REPO_SCANS_PER_HOUR: ${RATE_LIMIT_REPO_SCANS_PER_HOUR:-5}
+      RATE_LIMIT_URL_SCANS_PER_HOUR: ${RATE_LIMIT_URL_SCANS_PER_HOUR:-15}
+      SCAN_CACHE_TTL_SECONDS: ${SCAN_CACHE_TTL_SECONDS:-3600}
       LLM_PROVIDER: ${LLM_PROVIDER:-openai}
       LLM_MODEL: ${LLM_MODEL:-}
       LLM_BASE_URL: ${LLM_BASE_URL:-}
@@ -68,6 +71,8 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-info}
       DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://vibeguard:vibeguard_dev_password@postgres:5432/vibeguard}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      SCAN_CACHE_TTL_SECONDS: ${SCAN_CACHE_TTL_SECONDS:-3600}
+      WORKER_REPO_JOB_TIMEOUT_SECONDS: ${WORKER_REPO_JOB_TIMEOUT_SECONDS:-180}
       LLM_PROVIDER: ${LLM_PROVIDER:-openai}
       LLM_MODEL: ${LLM_MODEL:-}
       LLM_BASE_URL: ${LLM_BASE_URL:-}

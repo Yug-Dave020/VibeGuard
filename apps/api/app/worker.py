@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime
 from typing import Any, ClassVar
 
 import httpx
+from arq import func
 from arq.connections import RedisSettings
 from redis.asyncio import Redis
 from scanner_static.ingest import IngestionError
@@ -15,6 +17,7 @@ from security.ssrf import SSRFBlockedError
 from app.config import settings
 from app.scanner.url_scanner import run_live_url_scan
 from app.sse import (
+    cache_completed_scan_job,
     consume_archive_payload,
     mark_scan_failed,
     publish_scan_event,
@@ -27,6 +30,8 @@ async def run_url_scan_job(ctx: dict[str, Any], job_id: str, target_url: str) ->
     """Execute Mode A Live URL Scan and publish SSE progress + final ScanReport to Redis."""
     redis: Redis = ctx["redis"]
     ttl = settings.scan_ttl_seconds
+    # Reserve 5s margin below ARQ's hard job_timeout so stalled jobs emit a clean SSE error.
+    inner_timeout = max(15, settings.worker_url_job_timeout_seconds - 5)
 
     async def _on_progress(step: str, progress: int, message: str) -> None:
         await publish_scan_event(
@@ -45,7 +50,14 @@ async def run_url_scan_job(ctx: dict[str, Any], job_id: str, target_url: str) ->
         )
 
     try:
-        report = await run_live_url_scan(target_url, scan_id=job_id, on_progress=_on_progress)
+        report = await asyncio.wait_for(
+            run_live_url_scan(target_url, scan_id=job_id, on_progress=_on_progress),
+            timeout=inner_timeout,
+        )
+    except TimeoutError:
+        msg = f"Live URL scan timed out after {inner_timeout}s."
+        await mark_scan_failed(redis, job_id, msg, ttl_seconds=ttl)
+        return {"job_id": job_id, "status": ScanStatus.FAILED.value, "error": msg}
     except SSRFBlockedError as exc:
         await mark_scan_failed(redis, job_id, f"SSRF Guard blocked target: {exc}", ttl_seconds=ttl)
         return {"job_id": job_id, "status": ScanStatus.FAILED.value, "error": str(exc)}
@@ -58,6 +70,13 @@ async def run_url_scan_job(ctx: dict[str, Any], job_id: str, target_url: str) ->
         return {"job_id": job_id, "status": ScanStatus.FAILED.value, "error": str(exc)}
 
     await save_scan_report(redis, job_id, report, ttl_seconds=ttl)
+    await cache_completed_scan_job(
+        redis,
+        "url",
+        target_url,
+        job_id,
+        ttl_seconds=settings.scan_cache_ttl_seconds,
+    )
     return {
         "job_id": job_id,
         "status": report.status.value,
@@ -73,9 +92,10 @@ async def run_repo_scan_job(
     repo_url: str | None = None,
     has_archive: bool = False,
 ) -> dict[str, Any]:
-    """Execute Mode B Static Repo/ZIP Scan in an isolated read-only sandbox."""
+    """Execute Mode B Static Repo/ZIP Scan in an isolated read-only sandbox with hard timeout."""
     redis: Redis = ctx["redis"]
     ttl = settings.scan_ttl_seconds
+    inner_timeout = max(20, settings.worker_repo_job_timeout_seconds - 5)
 
     async def _on_progress(step: str, progress: int, message: str) -> None:
         await publish_scan_event(
@@ -102,13 +122,20 @@ async def run_repo_scan_job(
             return {"job_id": job_id, "status": ScanStatus.FAILED.value, "error": msg}
 
     try:
-        report = await run_repo_static_scan(
-            scan_id=job_id,
-            target_label=target_label,
-            repo_url=repo_url,
-            archive_bytes=archive_bytes,
-            on_progress=_on_progress,
+        report = await asyncio.wait_for(
+            run_repo_static_scan(
+                scan_id=job_id,
+                target_label=target_label,
+                repo_url=repo_url,
+                archive_bytes=archive_bytes,
+                on_progress=_on_progress,
+            ),
+            timeout=inner_timeout,
         )
+    except TimeoutError:
+        msg = f"Repository scan timed out after {inner_timeout}s."
+        await mark_scan_failed(redis, job_id, msg, ttl_seconds=ttl)
+        return {"job_id": job_id, "status": ScanStatus.FAILED.value, "error": msg}
     except IngestionError as exc:
         await mark_scan_failed(redis, job_id, f"Repository ingestion rejected: {exc}", ttl_seconds=ttl)
         return {"job_id": job_id, "status": ScanStatus.FAILED.value, "error": str(exc)}
@@ -118,6 +145,14 @@ async def run_repo_scan_job(
         return {"job_id": job_id, "status": ScanStatus.FAILED.value, "error": str(exc)}
 
     await save_scan_report(redis, job_id, report, ttl_seconds=ttl)
+    if repo_url:
+        await cache_completed_scan_job(
+            redis,
+            "repo",
+            repo_url,
+            job_id,
+            ttl_seconds=settings.scan_cache_ttl_seconds,
+        )
     return {
         "job_id": job_id,
         "status": report.status.value,
@@ -140,8 +175,11 @@ async def shutdown(ctx: dict[str, Any]) -> None:
 class WorkerSettings:
     """ARQ worker configuration loaded via `arq app.worker.WorkerSettings`."""
 
-    functions: ClassVar[list[Any]] = [run_url_scan_job, run_repo_scan_job]
+    functions: ClassVar[list[Any]] = [
+        func(run_url_scan_job, timeout=settings.worker_url_job_timeout_seconds),
+        func(run_repo_scan_job, timeout=settings.worker_repo_job_timeout_seconds),
+    ]
     on_startup = startup
     on_shutdown = shutdown
     redis_settings = RedisSettings.from_dsn(settings.redis_url)
-    job_timeout = 180
+    job_timeout = settings.worker_repo_job_timeout_seconds

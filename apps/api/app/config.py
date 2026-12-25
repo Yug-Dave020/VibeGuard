@@ -21,9 +21,12 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
     cors_origins: str = "http://localhost:3000"
 
-    rate_limit_capacity: int = 10
-    rate_limit_refill_per_sec: float = 10.0 / 60.0
+    rate_limit_repo_scans_per_hour: int = 5
+    rate_limit_url_scans_per_hour: int = 15
+    scan_cache_ttl_seconds: int = 3600
     scan_ttl_seconds: int = 3600
+    worker_repo_job_timeout_seconds: int = 180
+    worker_url_job_timeout_seconds: int = 120
 
     llm_provider: str = "openai"
     llm_model: str = ""
