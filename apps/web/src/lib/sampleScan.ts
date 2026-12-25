@@ -366,9 +366,9 @@ export const SAMPLE_SCAN_REPORT: ScanReport = {
       "Responsive layout scales cleanly across desktop and mobile viewports.",
     ],
     market_risks: [
-      "Landing hero and pricing blocks closely mirror default v0/shadcn starter templates.",
-      "PDF preview modal loads synchronously without loading skeletons, error boundaries, or cancel states.",
-      "Empty dashboard states rely on generic placeholder text instead of guided first-invoice onboarding.",
+      "Landing hero and pricing blocks closely mirror default v0/shadcn starter templates — Mitigation: replace generic feature grids with an interactive invoice preview tied to real client tax presets.",
+      "PDF preview modal loads synchronously without loading skeletons, error boundaries, or cancel states — Mitigation: stream PDF generation with an AbortController and render an inline fallback banner on render failure.",
+      "Empty dashboard states rely on placeholder text instead of guided first-invoice onboarding — Mitigation: add a one-click sample invoice template and progress checklist for new workspaces.",
     ],
   },
 };

@@ -11,6 +11,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
+import { OnboardingHero } from "@/components/OnboardingHero";
 import { SpotlightSurface } from "@/components/SpotlightSurface";
 
 export type ScanInputMode = "url" | "repo";
@@ -27,6 +28,7 @@ interface CommandBarProps {
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   onRunSample: () => void;
   isScanning: boolean;
+  showOnboarding: boolean;
   inputRef: RefObject<HTMLInputElement>;
 }
 
@@ -53,6 +55,7 @@ export function CommandBar({
   onSubmit,
   onRunSample,
   isScanning,
+  showOnboarding,
   inputRef,
 }: CommandBarProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -70,16 +73,7 @@ export function CommandBar({
 
   return (
     <section className="mx-auto w-full max-w-3xl">
-      <div className="mb-5 text-center">
-        <h1 className="text-2xl font-semibold tracking-tight text-[#F7F8F8] sm:text-[28px]">
-          Audit vibe-coded apps before you ship
-        </h1>
-        <p className="mt-1.5 text-sm text-[#8A8F98]">
-          {mode === "url"
-            ? "SSRF-guarded live posture checks, JS bundle secret entropy, and passive exposure probes."
-            : "Read-only sandboxed Semgrep rules, secret entropy, and npm/PyPI slopsquatting checks."}
-        </p>
-      </div>
+      {showOnboarding ? <OnboardingHero /> : null}
 
       <div onDragOver={(e) => e.preventDefault()} onDrop={handleDrop}>
         <SpotlightSurface

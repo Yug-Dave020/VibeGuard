@@ -12,6 +12,26 @@ import {
 import { SpotlightSurface } from "@/components/SpotlightSurface";
 import type { ProductUniquenessReport } from "@/types/scan";
 
+interface ParsedMarketRisk {
+  risk: string;
+  mitigation: string | null;
+}
+
+const MITIGATION_SPLIT_RE = /\s*(?:—|--|-)\s*Mitigation:\s*/i;
+
+function parseMarketRisk(item: string): ParsedMarketRisk {
+  const match = MITIGATION_SPLIT_RE.exec(item);
+  if (!match) {
+    return { risk: item.trim(), mitigation: null };
+  }
+  const risk = item.slice(0, match.index).trim();
+  const mitigation = item.slice(match.index + match[0].length).trim();
+  if (!risk || !mitigation) {
+    return { risk: item.trim(), mitigation: null };
+  }
+  return { risk, mitigation };
+}
+
 interface MetricCardProps {
   label: string;
   subtitle: string;
@@ -256,15 +276,30 @@ export function ProductReportView({
             </p>
           ) : (
             <ul className="mt-3.5 space-y-2.5 text-xs leading-relaxed text-[#8A8F98]">
-              {report.market_risks.map((item, idx) => (
-                <li
-                  key={idx}
-                  className="flex items-start gap-2.5 rounded-lg border border-white/[0.05] bg-[#08090A]/70 p-3 text-[#F7F8F8]/85"
-                >
-                  <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#F59E0B]" />
-                  <span>{item}</span>
-                </li>
-              ))}
+              {report.market_risks.map((item, idx) => {
+                const parsed = parseMarketRisk(item);
+                return (
+                  <li
+                    key={idx}
+                    className="flex items-start gap-2.5 rounded-lg border border-white/[0.05] bg-[#08090A]/70 p-3"
+                  >
+                    <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#F59E0B]" />
+                    <div className="min-w-0 flex-1">
+                      <p className="font-medium leading-relaxed text-[#F7F8F8]/90">
+                        {parsed.risk}
+                      </p>
+                      {parsed.mitigation ? (
+                        <p className="mt-1.5 border-l border-white/[0.1] pl-2.5 text-[11px] leading-relaxed text-[#8A8F98]">
+                          <span className="mr-1.5 inline-block rounded border border-white/[0.08] bg-[#15171A] px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-[#10B981]">
+                            Mitigation
+                          </span>
+                          {parsed.mitigation}
+                        </p>
+                      ) : null}
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </div>

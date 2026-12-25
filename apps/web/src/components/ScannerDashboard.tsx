@@ -410,6 +410,7 @@ export function ScannerDashboard({ apiBaseUrl }: ScannerDashboardProps) {
           onSubmit={handleStartScan}
           onRunSample={handleRunSample}
           isScanning={isScanning}
+          showOnboarding={!report && !isScanning}
           inputRef={urlInputRef}
         />
 
