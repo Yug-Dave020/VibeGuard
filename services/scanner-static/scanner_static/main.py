@@ -12,7 +12,10 @@ from pathlib import Path
 
 import httpx
 from scanner_semantic.dedup import deduplicate_static_and_semantic
-from scanner_semantic.main import run_semantic_security_audit_async
+from scanner_semantic.main import (
+    analyze_repo_product_uniqueness,
+    run_semantic_security_audit_async,
+)
 from scanner_semantic.remediation import enrich_findings_remediation
 from trivy_scanner import run_trivy_fs_scan
 
@@ -23,7 +26,6 @@ from scanner_static.secrets import scan_text_for_secrets
 from scanner_static.semgrep_runner import extract_code_snippet, run_semgrep_scan
 from shared.schemas.finding import (
     Finding,
-    ProductUniquenessReport,
     ScanReport,
     ScanStatus,
     SecurityAuditReport,
@@ -149,6 +151,12 @@ async def scan_extracted_directory(
 
     security_score, risk_score, grade, summary = compute_security_scores(all_findings)
 
+    await emit("product", 99, "Assessing product viability, uniqueness, and UX modernity (Mode C)...")
+    product_report = await analyze_repo_product_uniqueness(
+        repo_root,
+        security_score=security_score,
+    )
+
     return ScanReport(
         scan_id=scan_id,
         target=target_label,
@@ -162,9 +170,7 @@ async def scan_extracted_directory(
             summary=summary,
             findings=all_findings,
         ),
-        product_uniqueness_report=ProductUniquenessReport(
-            summary="Product & Uniqueness analysis is not executed during Mode B (Static Repo/Archive Audit).",
-        ),
+        product_uniqueness_report=product_report,
     )
 
 

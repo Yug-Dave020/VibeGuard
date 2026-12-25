@@ -6,6 +6,7 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 
 import httpx
+from scanner_semantic.main import analyze_url_product_uniqueness
 from scanner_semantic.remediation import enrich_findings_remediation
 from security.ssrf import (
     DNSResolver,
@@ -19,7 +20,6 @@ from app.scanner.js_scraper import scrape_and_scan_js_bundles
 from app.scanner.probes import run_passive_probes
 from shared.schemas.finding import (
     Finding,
-    ProductUniquenessReport,
     ScanReport,
     ScanStatus,
     SecurityAuditReport,
@@ -95,6 +95,11 @@ async def run_live_url_scan(
         all_findings.sort(key=lambda f: (SEVERITY_SORT_ORDER[f.severity], f.category, f.source_file))
 
         security_score, risk_score, grade, summary = compute_security_scores(all_findings)
+        product_report = await analyze_url_product_uniqueness(
+            landing_resp.url,
+            landing_resp.text,
+            security_score=security_score,
+        )
 
         return ScanReport(
             scan_id=scan_id,
@@ -109,9 +114,7 @@ async def run_live_url_scan(
                 summary=summary,
                 findings=all_findings,
             ),
-            product_uniqueness_report=ProductUniquenessReport(
-                summary="Product & Uniqueness analysis is not executed during Mode A (Live URL Security Scan).",
-            ),
+            product_uniqueness_report=product_report,
         )
     finally:
         if owns_client:

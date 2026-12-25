@@ -89,8 +89,8 @@ async def test_live_url_scan_detects_posture_secrets_and_genuine_exposures() -> 
     assert any("/swagger.json" in f.source_file for f in report.security_audit.findings)
     assert any("/api-docs" in f.source_file for f in report.security_audit.findings)
     assert any("Hardcoded Stripe Live Key" in f.evidence for f in report.security_audit.findings)
-    # Product & Uniqueness report remains strictly separated.
-    assert report.product_uniqueness_report.uniqueness_score is None
+    # Product & Uniqueness report remains strictly separated (None when no LLM key configured).
+    assert report.product_uniqueness_report is None
 
 
 @pytest.mark.asyncio
