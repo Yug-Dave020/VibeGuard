@@ -26,7 +26,12 @@ from app.sse import (
 from shared.schemas.finding import ScanStatus
 
 
-async def run_url_scan_job(ctx: dict[str, Any], job_id: str, target_url: str) -> dict[str, Any]:
+async def run_url_scan_job(
+    ctx: dict[str, Any],
+    job_id: str,
+    target_url: str,
+    tenant_scope: str | None = None,
+) -> dict[str, Any]:
     """Execute Mode A Live URL Scan and publish SSE progress + final ScanReport to Redis."""
     redis: Redis = ctx["redis"]
     ttl = settings.scan_ttl_seconds
@@ -70,13 +75,15 @@ async def run_url_scan_job(ctx: dict[str, Any], job_id: str, target_url: str) ->
         return {"job_id": job_id, "status": ScanStatus.FAILED.value, "error": str(exc)}
 
     await save_scan_report(redis, job_id, report, ttl_seconds=ttl)
-    await cache_completed_scan_job(
-        redis,
-        "url",
-        target_url,
-        job_id,
-        ttl_seconds=settings.scan_cache_ttl_seconds,
-    )
+    if tenant_scope:
+        await cache_completed_scan_job(
+            redis,
+            "url",
+            target_url,
+            job_id,
+            tenant_scope=tenant_scope,
+            ttl_seconds=settings.scan_cache_ttl_seconds,
+        )
     return {
         "job_id": job_id,
         "status": report.status.value,
@@ -91,6 +98,7 @@ async def run_repo_scan_job(
     target_label: str,
     repo_url: str | None = None,
     has_archive: bool = False,
+    tenant_scope: str | None = None,
 ) -> dict[str, Any]:
     """Execute Mode B Static Repo/ZIP Scan in an isolated read-only sandbox with hard timeout."""
     redis: Redis = ctx["redis"]
@@ -145,12 +153,13 @@ async def run_repo_scan_job(
         return {"job_id": job_id, "status": ScanStatus.FAILED.value, "error": str(exc)}
 
     await save_scan_report(redis, job_id, report, ttl_seconds=ttl)
-    if repo_url:
+    if repo_url and tenant_scope:
         await cache_completed_scan_job(
             redis,
             "repo",
             repo_url,
             job_id,
+            tenant_scope=tenant_scope,
             ttl_seconds=settings.scan_cache_ttl_seconds,
         )
     return {

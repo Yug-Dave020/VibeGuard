@@ -10,6 +10,7 @@ import os
 import re
 from pathlib import Path
 
+from scanner_static.filters import TEST_DIR_NAMES, is_test_fixture_path
 from scanner_static.semgrep_runner import extract_code_snippet
 from shared.schemas.finding import Finding, LineRange, Severity
 
@@ -26,6 +27,7 @@ _SKIP_DIRS: frozenset[str] = frozenset(
         "__pycache__",
         ".turbo",
         "coverage",
+        *TEST_DIR_NAMES,
     }
 )
 
@@ -84,6 +86,9 @@ def iter_source_files(repo_root: Path, extensions: frozenset[str]) -> list[Path]
         for filename in filenames:
             path = Path(dirpath) / filename
             if path.is_symlink():
+                continue
+            rel_path = path.relative_to(repo_root)
+            if is_test_fixture_path(rel_path):
                 continue
             if path.suffix.lower() in extensions or filename.startswith(".env"):
                 try:

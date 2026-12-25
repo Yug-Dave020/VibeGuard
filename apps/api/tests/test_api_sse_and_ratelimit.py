@@ -233,10 +233,11 @@ async def test_repo_rate_limiting_caching_and_force_rescan(monkeypatch: pytest.M
                 "repo",
                 "https://github.com/vercel/next.js.git",
                 first_job_id,
+                tenant_scope="ip:127.0.0.1",
                 ttl_seconds=3600,
             )
 
-            # 2. Second scan of same normalized repo hits Redis cache without enqueuing a new job.
+            # 2. Second scan of same normalized repo from same caller hits Redis cache.
             second = await client.post("/api/scans/repo", data={"repo_url": "https://github.com/vercel/next.js/"})
             assert second.status_code == 202
             second_body = second.json()
@@ -244,6 +245,18 @@ async def test_repo_rate_limiting_caching_and_force_rescan(monkeypatch: pytest.M
             assert second_body["job_id"] == first_job_id
             assert second_body["status"] == "COMPLETED"
             assert len(fake_arq.enqueued) == 1
+
+            # 2b. Different caller/tenant IP must NOT receive the first caller's cached job_id.
+            other_tenant = await client.post(
+                "/api/scans/repo",
+                data={"repo_url": "https://github.com/vercel/next.js/"},
+                headers={"X-Forwarded-For": "203.0.113.99"},
+            )
+            assert other_tenant.status_code == 202
+            other_body = other_tenant.json()
+            assert other_body["cached"] is False
+            assert other_body["job_id"] != first_job_id
+            assert len(fake_arq.enqueued) == 2
 
             # 3. force_rescan=true bypasses cache and enqueues a fresh worker job.
             forced = await client.post(
@@ -254,7 +267,7 @@ async def test_repo_rate_limiting_caching_and_force_rescan(monkeypatch: pytest.M
             forced_body = forced.json()
             assert forced_body["cached"] is False
             assert forced_body["job_id"] != first_job_id
-            assert len(fake_arq.enqueued) == 2
+            assert len(fake_arq.enqueued) == 3
 
             # 4. Fourth request from same IP exceeds repo hourly limit -> 429 + Retry-After.
             throttled = await client.post("/api/scans/repo", data={"repo_url": "https://github.com/vercel/next.js"})

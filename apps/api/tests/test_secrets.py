@@ -96,3 +96,21 @@ def test_detects_high_entropy_generic_secret_and_aws_github_and_credential_url()
     assert any(f.severity == Severity.CRITICAL and "Hardcoded GitHub Access Token" in f.evidence for f in findings)
     assert any(f.severity == Severity.HIGH and "URL with Embedded Credentials" in f.evidence for f in findings)
     assert high_entropy_val not in evidences
+
+
+def test_skips_test_fixture_paths_by_default() -> None:
+    stripe_key = "sk_live_" + "51Nx9kLmQ7pRtW2vXy8zAbCdEfGhIjKlMnOpQrStUvWxYz"
+    sample = f'const stripeKey = "{stripe_key}";\n'
+
+    for fixture_path in (
+        "tests/test_secrets.py",
+        "apps/api/tests/test_static_scanner.py",
+        "test_payments.py",
+        "src/lib/auth.test.ts",
+        "src/components/checkout.spec.tsx",
+    ):
+        assert scan_text_for_secrets(sample, source_file=fixture_path) == []
+
+    # Production paths and live URL JS bundles must still be scanned.
+    assert len(scan_text_for_secrets(sample, source_file="src/lib/payments.ts")) == 1
+    assert len(scan_text_for_secrets(sample, source_file="https://app.example.com/tests/chunk.js")) == 1

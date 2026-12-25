@@ -9,6 +9,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
+from scanner_static.filters import SEMGREP_TEST_EXCLUDES, is_test_fixture_path
 from shared.schemas.finding import Finding, LineRange, Severity
 
 _CREATE_TABLE_NAME_RE = re.compile(
@@ -108,6 +109,9 @@ def _normalize_semgrep_result(result: dict[str, Any], repo_root: Path) -> Findin
     except ValueError:
         rel_path = Path(raw_path).as_posix()
 
+    if is_test_fixture_path(rel_path):
+        return None
+
     start_line = max(1, int(result.get("start", {}).get("line", 1)))
     end_line = max(start_line, int(result.get("end", {}).get("line", start_line)))
 
@@ -180,6 +184,7 @@ async def run_semgrep_scan(
         "--metrics=off",
         "--timeout",
         "15",
+        *(f"--exclude={pattern}" for pattern in SEMGREP_TEST_EXCLUDES),
         str(repo_root),
     ]
 

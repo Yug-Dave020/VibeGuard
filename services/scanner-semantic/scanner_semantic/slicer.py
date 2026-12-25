@@ -38,7 +38,7 @@ _SKIP_DIRS: frozenset[str] = frozenset(
 
 _ALLOWED_EXTENSIONS: frozenset[str] = frozenset({".ts", ".tsx", ".js", ".jsx", ".mjs", ".py", ".sql", ".prisma"})
 _IGNORED_FILE_PATTERNS = re.compile(
-    r"(?:\.min\.|\.d\.ts$|\.test\.|\.spec\.|\.stories\.|package-lock\.json|yarn\.lock|pnpm-lock\.yaml)",
+    r"(?:\.min\.|\.d\.ts$|\.test\.|\.spec\.|\.stories\.|^test_[^/]+\.py$|_test\.py$|package-lock\.json|yarn\.lock|pnpm-lock\.yaml)",
     re.IGNORECASE,
 )
 

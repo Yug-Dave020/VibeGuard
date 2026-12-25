@@ -26,10 +26,18 @@ def normalize_cache_target(scan_type: str, target: str) -> str:
     return cleaned
 
 
-def _cache_key(scan_type: str, target: str) -> str:
+def hash_tenant_scope(tenant_scope: str) -> str:
+    cleaned = tenant_scope.strip()
+    if not cleaned:
+        raise ValueError("tenant_scope must be non-empty.")
+    return hashlib.sha256(cleaned.encode("utf-8")).hexdigest()[:24]
+
+
+def _cache_key(scan_type: str, target: str, tenant_scope: str) -> str:
+    tenant_digest = hash_tenant_scope(tenant_scope)
     normalized = normalize_cache_target(scan_type, target)
     digest = hashlib.sha256(normalized.encode("utf-8")).hexdigest()
-    return f"vibeguard:cache:{scan_type}:{digest}"
+    return f"vibeguard:cache:{tenant_digest}:{scan_type}:{digest}"
 
 
 async def cache_completed_scan_job(
@@ -37,21 +45,36 @@ async def cache_completed_scan_job(
     scan_type: str,
     target: str,
     job_id: str,
+    *,
+    tenant_scope: str,
     ttl_seconds: int = 3600,
 ) -> None:
-    if ttl_seconds <= 0:
+    if ttl_seconds <= 0 or not tenant_scope.strip():
         return
-    await redis.set(_cache_key(scan_type, target), job_id, ex=ttl_seconds)
+    await redis.set(_cache_key(scan_type, target, tenant_scope), job_id, ex=ttl_seconds)
 
 
 async def get_cached_scan_job(
     redis: Redis,
     scan_type: str,
     target: str,
+    *,
+    tenant_scope: str,
 ) -> str | None:
-    cached_job_id = await redis.get(_cache_key(scan_type, target))
+    if not tenant_scope.strip():
+        return None
+    cached_job_id = await redis.get(_cache_key(scan_type, target, tenant_scope))
     if not cached_job_id:
         return None
+    meta_raw = await redis.get(_meta_key(cached_job_id))
+    if meta_raw:
+        try:
+            meta_data = json.loads(meta_raw)
+        except ValueError:
+            return None
+        recorded_scope = meta_data.get("tenant_scope")
+        if recorded_scope and recorded_scope != hash_tenant_scope(tenant_scope):
+            return None
     report_raw = await redis.get(_report_key(cached_job_id))
     if not report_raw:
         return None
@@ -116,13 +139,17 @@ async def init_scan_job(
     job_id: str,
     target_url: str,
     ttl_seconds: int = 3600,
+    *,
+    tenant_scope: str | None = None,
 ) -> None:
-    meta = {
+    meta: dict[str, Any] = {
         "job_id": job_id,
         "target": target_url,
         "status": ScanStatus.PENDING.value,
         "created_at": datetime.now(UTC).isoformat(),
     }
+    if tenant_scope and tenant_scope.strip():
+        meta["tenant_scope"] = hash_tenant_scope(tenant_scope)
     await redis.set(_meta_key(job_id), json.dumps(meta), ex=ttl_seconds)
     await publish_scan_event(
         redis,

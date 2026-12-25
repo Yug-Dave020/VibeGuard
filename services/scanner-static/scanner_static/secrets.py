@@ -9,6 +9,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 
+from scanner_static.filters import is_test_fixture_path
 from shared.schemas.finding import Finding, LineRange, Severity
 
 
@@ -170,8 +171,15 @@ def _is_empty_or_placeholder(value: str) -> bool:
     return any(pattern.search(stripped) for pattern in _PLACEHOLDER_PATTERNS)
 
 
-def scan_text_for_secrets(content: str, source_file: str) -> list[Finding]:
+def scan_text_for_secrets(
+    content: str,
+    source_file: str,
+    *,
+    include_tests: bool = False,
+) -> list[Finding]:
     """Scan a JS bundle or source file for exposed secrets via regex and Shannon entropy."""
+    if not include_tests and is_test_fixture_path(source_file):
+        return []
     findings: list[Finding] = []
     seen_matches: set[tuple[str, str]] = set()
 

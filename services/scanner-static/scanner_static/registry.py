@@ -14,13 +14,14 @@ from urllib.parse import quote
 
 import httpx
 
+from scanner_static.filters import TEST_DIR_NAMES
 from scanner_static.semgrep_runner import extract_code_snippet
 from shared.schemas.finding import Finding, LineRange, Severity
 
 Ecosystem = Literal["npm", "pypi"]
 
 _SKIP_DIRS: frozenset[str] = frozenset(
-    {".git", ".next", "node_modules", "dist", "build", ".venv", "venv", "__pycache__"}
+    {".git", ".next", "node_modules", "dist", "build", ".venv", "venv", "__pycache__", *TEST_DIR_NAMES}
 )
 
 _CORE_NPM_PACKAGES: frozenset[str] = frozenset(

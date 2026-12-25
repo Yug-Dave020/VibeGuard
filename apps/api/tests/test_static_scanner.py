@@ -98,6 +98,48 @@ async def test_run_repo_static_scan_end_to_end_on_zip() -> None:
 
 
 @pytest.mark.asyncio
+async def test_static_and_secret_scanners_ignore_test_fixtures() -> None:
+    stripe_key = "sk_live_" + "51Nx9kLmQ7pRtW2vXy8zAbCdEfGhIjKlMnOpQrStUvWxYz"
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr(
+            "demo/tests/test_static_scanner.py",
+            f'STRIPE = "{stripe_key}"\n'
+            'cursor.execute(f"SELECT * FROM users WHERE id = {uid}")\n',
+        )
+        zf.writestr(
+            "demo/apps/api/tests/fixture.sql",
+            "CREATE TABLE public.mock_users (id uuid primary key);\n",
+        )
+        zf.writestr(
+            "demo/test_auth.py",
+            f'API_KEY = "{stripe_key}"\n',
+        )
+        zf.writestr(
+            "demo/src/app.test.ts",
+            '"use client";\nconst s = process.env.SUPER_SECRET_KEY;\n',
+        )
+        zf.writestr(
+            "demo/src/app.spec.tsx",
+            f'export const k = "{stripe_key}";\n',
+        )
+        zf.writestr(
+            "demo/src/clean.ts",
+            "export const ok = true;\n",
+        )
+
+    report = await run_repo_static_scan(
+        scan_id="repo-scan-fixtures",
+        target_label="zip://fixtures.zip",
+        archive_bytes=buf.getvalue(),
+    )
+
+    assert report.status == ScanStatus.COMPLETED
+    assert report.security_audit.findings == []
+    assert report.security_audit.grade == SecurityGrade.A
+
+
+@pytest.mark.asyncio
 async def test_post_scans_repo_git_and_zip_multipart(monkeypatch: pytest.MonkeyPatch) -> None:
     fake_redis = FakeRedis()
     fake_arq = FakeArqPool()

@@ -123,6 +123,15 @@ async def get_arq_pool(request: Request) -> ArqRedis:
     return arq_pool
 
 
+def _resolve_tenant_scope(request: Request) -> str:
+    # Prefer authenticated tenant identity when present; fall back to caller IP
+    # so Redis scan cache entries are isolated per caller and never leak across tenants.
+    auth_tenant = getattr(request.state, "tenant_id", None)
+    if isinstance(auth_tenant, str) and auth_tenant.strip():
+        return f"tenant:{auth_tenant.strip()}"
+    return f"ip:{extract_client_ip(request)}"
+
+
 async def _enforce_rate_limit(
     request: Request,
     response: Response,
@@ -185,8 +194,11 @@ async def enqueue_url_scan(
             detail=str(exc),
         ) from exc
 
+    tenant_scope = _resolve_tenant_scope(request)
     if not payload.force_rescan:
-        cached_job_id = await get_cached_scan_job(redis, "url", resolved.url)
+        cached_job_id = await get_cached_scan_job(
+            redis, "url", resolved.url, tenant_scope=tenant_scope
+        )
         if cached_job_id:
             return EnqueueScanResponse(
                 job_id=cached_job_id,
@@ -197,8 +209,14 @@ async def enqueue_url_scan(
             )
 
     job_id = str(uuid4())
-    await init_scan_job(redis, job_id, resolved.url, ttl_seconds=settings.scan_ttl_seconds)
-    await arq_pool.enqueue_job("run_url_scan_job", job_id, resolved.url)
+    await init_scan_job(
+        redis,
+        job_id,
+        resolved.url,
+        ttl_seconds=settings.scan_ttl_seconds,
+        tenant_scope=tenant_scope,
+    )
+    await arq_pool.enqueue_job("run_url_scan_job", job_id, resolved.url, tenant_scope)
 
     return EnqueueScanResponse(
         job_id=job_id,
@@ -234,6 +252,7 @@ async def enqueue_repo_scan(
             detail="Provide either a public GitHub repo_url or an uploaded .zip archive (not both).",
         )
 
+    tenant_scope = _resolve_tenant_scope(request)
     if cleaned_repo is not None:
         try:
             normalized_repo = validate_github_repo_url(cleaned_repo)
@@ -242,7 +261,9 @@ async def enqueue_repo_scan(
 
         target_label = normalized_repo.removesuffix(".git")
         if not force_rescan:
-            cached_job_id = await get_cached_scan_job(redis, "repo", normalized_repo)
+            cached_job_id = await get_cached_scan_job(
+                redis, "repo", normalized_repo, tenant_scope=tenant_scope
+            )
             if cached_job_id:
                 return EnqueueScanResponse(
                     job_id=cached_job_id,
@@ -253,8 +274,21 @@ async def enqueue_repo_scan(
                 )
 
         job_id = str(uuid4())
-        await init_scan_job(redis, job_id, target_label, ttl_seconds=settings.scan_ttl_seconds)
-        await arq_pool.enqueue_job("run_repo_scan_job", job_id, target_label, normalized_repo, False)
+        await init_scan_job(
+            redis,
+            job_id,
+            target_label,
+            ttl_seconds=settings.scan_ttl_seconds,
+            tenant_scope=tenant_scope,
+        )
+        await arq_pool.enqueue_job(
+            "run_repo_scan_job",
+            job_id,
+            target_label,
+            normalized_repo,
+            False,
+            tenant_scope,
+        )
         return EnqueueScanResponse(
             job_id=job_id,
             status=ScanStatus.PENDING,
@@ -285,7 +319,13 @@ async def enqueue_repo_scan(
 
     job_id = str(uuid4())
     target_label = f"zip://{filename}"
-    await init_scan_job(redis, job_id, target_label, ttl_seconds=settings.scan_ttl_seconds)
+    await init_scan_job(
+        redis,
+        job_id,
+        target_label,
+        ttl_seconds=settings.scan_ttl_seconds,
+        tenant_scope=tenant_scope,
+    )
     await store_archive_payload(redis, job_id, archive_bytes, ttl_seconds=600)
     await arq_pool.enqueue_job("run_repo_scan_job", job_id, target_label, None, True)
 
