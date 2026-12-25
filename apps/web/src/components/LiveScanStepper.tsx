@@ -46,6 +46,7 @@ function resolveNodeIndex(
         return 3;
       case "semantic":
       case "scoring":
+      case "product":
         return 4;
       default:
         return 0;

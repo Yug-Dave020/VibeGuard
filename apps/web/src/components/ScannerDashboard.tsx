@@ -316,11 +316,7 @@ export function ScannerDashboard({ apiBaseUrl }: ScannerDashboardProps) {
     }
   }
 
-  const productReportAvailable = Boolean(
-    report &&
-      (report.product_uniqueness_report.uniqueness_score !== null ||
-        report.product_uniqueness_report.ux_quality_score !== null)
-  );
+  const hasProductReport = Boolean(report?.product_uniqueness_report);
 
   const paletteActions: PaletteAction[] = useMemo(() => {
     const activeFinding = filteredFindings.find(
@@ -346,14 +342,12 @@ export function ScannerDashboard({ apiBaseUrl }: ScannerDashboardProps) {
         label: "Switch to Security Audit view",
         onSelect: () => setActiveTab("security"),
       },
-    ];
-    if (productReportAvailable) {
-      items.push({
+      {
         id: "tab-product",
         label: "Switch to Product & Uniqueness Report",
         onSelect: () => setActiveTab("product"),
-      });
-    }
+      },
+    ];
     if (activeFinding) {
       items.push({
         id: "copy-fix",
@@ -380,7 +374,6 @@ export function ScannerDashboard({ apiBaseUrl }: ScannerDashboardProps) {
     activeFindingId,
     categoryFilter,
     severityFilter,
-    productReportAvailable,
     handleRunSample,
     handleCopyFixPrompt,
   ]);
@@ -400,7 +393,7 @@ export function ScannerDashboard({ apiBaseUrl }: ScannerDashboardProps) {
         activeTab={activeTab}
         onTabChange={setActiveTab}
         findingCount={report ? report.security_audit.findings.length : null}
-        productReportAvailable={productReportAvailable}
+        hasProductReport={hasProductReport}
         onOpenPalette={() => setPaletteOpen(true)}
       />
 
@@ -483,9 +476,23 @@ export function ScannerDashboard({ apiBaseUrl }: ScannerDashboardProps) {
                 />
               </>
             ) : (
-              <ProductReportView report={report.product_uniqueness_report} />
+              <ProductReportView
+                report={report.product_uniqueness_report}
+                target={report.target}
+                hasScan
+                onRunSample={handleRunSample}
+              />
             )}
           </motion.div>
+        ) : activeTab === "product" && !isScanning ? (
+          <div className="mt-8">
+            <ProductReportView
+              report={null}
+              target={null}
+              hasScan={false}
+              onRunSample={handleRunSample}
+            />
+          </div>
         ) : null}
       </div>
 

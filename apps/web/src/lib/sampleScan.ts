@@ -354,24 +354,21 @@ export const SAMPLE_SCAN_REPORT: ScanReport = {
     ],
   },
   product_uniqueness_report: {
-    uniqueness_score: 48.0,
-    ux_quality_score: 74.0,
-    summary:
-      "Functional SaaS workflow with solid responsive spacing, but relies heavily on uncustomized shadcn/v0 landing blocks and generic copy.",
-    template_similarity_notes: [
-      "Hero layout and 3-column pricing table closely mirror default v0/Next.js SaaS starter templates.",
-      "Empty dashboard states use generic placeholder copy without guided first-invoice onboarding.",
-      "Iconography and CTA phrasing ('Supercharge your workflow') repeat common AI-generated boilerplate.",
+    meaningfulness_score: 76,
+    uniqueness_score: 48,
+    modernity_score: 74,
+    security_posture_score: 34,
+    verdict:
+      "Solves a clear freelance invoicing workflow with clean two-click creation and solid responsive spacing, but leans heavily on uncustomized SaaS boilerplate. Differentiating the core workflow and adding loading/error guardrails would turn this prototype into a defensible product.",
+    strengths: [
+      "Primary invoice creation flow completes in 2 clicks with crisp inline form validation.",
+      "Clean Next.js App Router structure separating dashboard views from API route handlers.",
+      "Responsive layout scales cleanly across desktop and mobile viewports.",
     ],
-    ux_observations: [
-      "Primary invoice creation flow completes in 2 clicks with clear inline validation.",
-      "Keyboard navigation works across top-level nav links, but table row actions lack focus indicators.",
-      "PDF preview modal loads synchronously without a skeleton or cancel state on slow connections.",
-    ],
-    differentiation_recommendations: [
-      "Replace generic hero copy with an interactive live invoice calculator showing real multi-currency tax calculation.",
-      "Add keyboard-first invoice triage (j/k navigation and quick status updates) tailored to freelance power users.",
-      "Introduce custom domain-specific empty states and opinionated status workflows (Draft → Sent → Overdue → Paid).",
+    market_risks: [
+      "Landing hero and pricing blocks closely mirror default v0/shadcn starter templates.",
+      "PDF preview modal loads synchronously without loading skeletons, error boundaries, or cancel states.",
+      "Empty dashboard states rely on generic placeholder text instead of guided first-invoice onboarding.",
     ],
   },
 };

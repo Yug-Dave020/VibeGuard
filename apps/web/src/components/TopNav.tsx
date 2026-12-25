@@ -9,7 +9,7 @@ interface TopNavProps {
   activeTab: ActiveReportTab;
   onTabChange: (tab: ActiveReportTab) => void;
   findingCount: number | null;
-  productReportAvailable: boolean;
+  hasProductReport: boolean;
   onOpenPalette: () => void;
 }
 
@@ -22,7 +22,7 @@ export function TopNav({
   activeTab,
   onTabChange,
   findingCount,
-  productReportAvailable,
+  hasProductReport,
   onOpenPalette,
 }: TopNavProps) {
   return (
@@ -43,23 +43,18 @@ export function TopNav({
         >
           {TABS.map((tab) => {
             const isActive = activeTab === tab.id;
-            const isDisabled = tab.id === "product" && !productReportAvailable;
             return (
               <button
                 key={tab.id}
                 type="button"
-                disabled={isDisabled}
-                title={isDisabled ? "Coming in Phase 4" : undefined}
                 onClick={() => onTabChange(tab.id)}
                 className={`relative rounded-md px-3 py-1 text-xs font-medium transition-colors duration-150 ${
-                  isDisabled
-                    ? "cursor-not-allowed text-[#8A8F98]/50"
-                    : isActive
-                      ? "text-[#F7F8F8]"
-                      : "text-[#8A8F98] hover:text-[#F7F8F8]"
+                  isActive
+                    ? "text-[#F7F8F8]"
+                    : "text-[#8A8F98] hover:text-[#F7F8F8]"
                 }`}
               >
-                {isActive && !isDisabled ? (
+                {isActive ? (
                   <motion.span
                     layoutId="top-nav-tab-pill"
                     transition={{ type: "spring", stiffness: 420, damping: 32 }}
@@ -73,10 +68,11 @@ export function TopNav({
                       {findingCount}
                     </span>
                   ) : null}
-                  {isDisabled ? (
-                    <span className="rounded border border-white/[0.06] bg-white/[0.03] px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-[#8A8F98]/70">
-                      Phase 4
-                    </span>
+                  {tab.id === "product" && hasProductReport ? (
+                    <span
+                      aria-hidden="true"
+                      className="h-1.5 w-1.5 rounded-full bg-[#10B981]"
+                    />
                   ) : null}
                 </span>
               </button>

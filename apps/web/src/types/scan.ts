@@ -32,12 +32,13 @@ export interface SecurityAuditReport {
 }
 
 export interface ProductUniquenessReport {
-  uniqueness_score: number | null;
-  ux_quality_score: number | null;
-  summary: string;
-  template_similarity_notes: string[];
-  ux_observations: string[];
-  differentiation_recommendations: string[];
+  meaningfulness_score: number;
+  uniqueness_score: number;
+  modernity_score: number;
+  security_posture_score: number;
+  verdict: string;
+  strengths: string[];
+  market_risks: string[];
 }
 
 export interface ScanReport {
@@ -47,7 +48,7 @@ export interface ScanReport {
   created_at: string;
   completed_at: string | null;
   security_audit: SecurityAuditReport;
-  product_uniqueness_report: ProductUniquenessReport;
+  product_uniqueness_report: ProductUniquenessReport | null;
 }
 
 export interface EnqueueScanResponse {
