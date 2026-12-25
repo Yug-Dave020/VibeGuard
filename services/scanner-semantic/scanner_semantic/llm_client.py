@@ -379,7 +379,66 @@ class BaseLLMAuditorClient(ABC):
         client: httpx.AsyncClient,
         user_prompt: str,
     ) -> dict[str, Any]:
-        """Execute a provider-native structured JSON completion call."""
+        """Execute a provider-native structured JSON completion call for security auditing."""
+
+    @abstractmethod
+    async def _invoke_json_object(
+        self,
+        client: httpx.AsyncClient,
+        system_prompt: str,
+        user_prompt: str,
+        *,
+        tool_name: str,
+        json_schema: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Execute a provider-native JSON completion call with a custom system prompt and schema."""
+
+    async def invoke_json_with_retry(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        *,
+        tool_name: str,
+        json_schema: dict[str, Any],
+    ) -> dict[str, Any] | None:
+        """Run a single structured JSON completion reusing 429 retry/backoff and graceful error handling."""
+        owns_client = self._http_client is None
+        client = self._http_client or httpx.AsyncClient(
+            timeout=httpx.Timeout(connect=10.0, read=self.timeout_seconds, write=10.0, pool=10.0)
+        )
+        try:
+            for attempt in range(self.max_429_retries + 1):
+                try:
+                    raw = await self._invoke_json_object(
+                        client,
+                        system_prompt,
+                        user_prompt,
+                        tool_name=tool_name,
+                        json_schema=json_schema,
+                    )
+                    return raw if isinstance(raw, dict) else None
+                except httpx.HTTPStatusError as exc:
+                    if exc.response.status_code == 429 and attempt < self.max_429_retries:
+                        delay = _compute_retry_delay(exc.response, attempt, self.retry_base_seconds)
+                        logger.warning(
+                            "LLM provider '%s' (%s) hit 429 (attempt %d/%d); retrying in %.1fs.",
+                            self.provider,
+                            tool_name,
+                            attempt + 1,
+                            self.max_429_retries,
+                            delay,
+                        )
+                        await asyncio.sleep(delay)
+                        continue
+                    logger.warning("LLM provider '%s' (%s) failed: %s", self.provider, tool_name, exc)
+                    return None
+                except (httpx.HTTPError, ValueError) as exc:
+                    logger.warning("LLM provider '%s' (%s) failed: %s", self.provider, tool_name, exc)
+                    return None
+            return None
+        finally:
+            if owns_client:
+                await client.aclose()
 
     async def _invoke_batch_with_retry(
         self,
@@ -465,24 +524,28 @@ class BaseLLMAuditorClient(ABC):
 class AnthropicAuditorClient(BaseLLMAuditorClient):
     provider = "anthropic"
 
-    async def _invoke_structured(
+    async def _invoke_json_object(
         self,
         client: httpx.AsyncClient,
+        system_prompt: str,
         user_prompt: str,
+        *,
+        tool_name: str,
+        json_schema: dict[str, Any],
     ) -> dict[str, Any]:
         payload = {
             "model": self.model,
-            "max_tokens": 4096,
+            "max_tokens": 2048,
             "temperature": 0,
-            "system": SYSTEM_PROMPT,
+            "system": system_prompt,
             "tools": [
                 {
-                    "name": "submit_security_findings",
-                    "description": "Return verified logic-layer security findings bound to the VibeGuard schema.",
-                    "input_schema": _openai_strict_schema(),
+                    "name": tool_name,
+                    "description": "Return structured JSON matching the requested schema.",
+                    "input_schema": json_schema,
                 }
             ],
-            "tool_choice": {"type": "tool", "name": "submit_security_findings"},
+            "tool_choice": {"type": "tool", "name": tool_name},
             "messages": [{"role": "user", "content": user_prompt}],
         }
         resp = await client.post(
@@ -499,7 +562,21 @@ class AnthropicAuditorClient(BaseLLMAuditorClient):
         for block in data.get("content", []):
             if isinstance(block, dict) and block.get("type") == "tool_use" and isinstance(block.get("input"), dict):
                 return block["input"]
-        return {"findings": []}
+        return {}
+
+    async def _invoke_structured(
+        self,
+        client: httpx.AsyncClient,
+        user_prompt: str,
+    ) -> dict[str, Any]:
+        result = await self._invoke_json_object(
+            client,
+            SYSTEM_PROMPT,
+            user_prompt,
+            tool_name="submit_security_findings",
+            json_schema=_openai_strict_schema(),
+        )
+        return result if result else {"findings": []}
 
 
 class OpenAIAuditorClient(BaseLLMAuditorClient):
@@ -534,30 +611,24 @@ class OpenAIAuditorClient(BaseLLMAuditorClient):
         # Groq models support json_object universally, whereas strict json_schema varies by model.
         return self.provider == "groq" or "api.groq.com" in self.base_url.lower()
 
-    async def _invoke_structured(
+    async def _invoke_json_object(
         self,
         client: httpx.AsyncClient,
+        system_prompt: str,
         user_prompt: str,
+        *,
+        tool_name: str,
+        json_schema: dict[str, Any],
     ) -> dict[str, Any]:
-        schema = _openai_strict_schema()
         if self._use_json_object_mode():
-            # Use a concrete JSON object example rather than raw JSON Schema metadata so models
-            # never accidentally echo schema "required" key lists into the findings array.
-            system_content = (
-                f"{SYSTEM_PROMPT}\n\n"
-                "Return ONLY a JSON object with a single top-level key \"findings\" containing an array "
-                "of finding objects (or {\"findings\": []} if none). Every object MUST follow this exact shape:\n"
-                f"{_GROQ_JSON_OBJECT_EXAMPLE}"
-            )
             response_format: dict[str, Any] = {"type": "json_object"}
         else:
-            system_content = SYSTEM_PROMPT
             response_format = {
                 "type": "json_schema",
                 "json_schema": {
-                    "name": "vibeguard_semantic_audit",
+                    "name": tool_name,
                     "strict": True,
-                    "schema": schema,
+                    "schema": json_schema,
                 },
             }
 
@@ -565,7 +636,7 @@ class OpenAIAuditorClient(BaseLLMAuditorClient):
             "model": self.model,
             "temperature": 0,
             "messages": [
-                {"role": "system", "content": system_content},
+                {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_prompt},
             ],
             "response_format": response_format,
@@ -581,11 +652,74 @@ class OpenAIAuditorClient(BaseLLMAuditorClient):
         resp.raise_for_status()
         data = resp.json()
         content = data["choices"][0]["message"]["content"]
-        return json.loads(content) if isinstance(content, str) else {"findings": []}
+        return json.loads(content) if isinstance(content, str) else {}
+
+    async def _invoke_structured(
+        self,
+        client: httpx.AsyncClient,
+        user_prompt: str,
+    ) -> dict[str, Any]:
+        schema = _openai_strict_schema()
+        if self._use_json_object_mode():
+            # Use a concrete JSON object example rather than raw JSON Schema metadata so models
+            # never accidentally echo schema "required" key lists into the findings array.
+            system_content = (
+                f"{SYSTEM_PROMPT}\n\n"
+                'Return ONLY a JSON object with a single top-level key "findings" containing an array '
+                'of finding objects (or {"findings": []} if none). Every object MUST follow this exact shape:\n'
+                f"{_GROQ_JSON_OBJECT_EXAMPLE}"
+            )
+        else:
+            system_content = SYSTEM_PROMPT
+
+        result = await self._invoke_json_object(
+            client,
+            system_content,
+            user_prompt,
+            tool_name="vibeguard_semantic_audit",
+            json_schema=schema,
+        )
+        return result if result else {"findings": []}
 
 
 class GeminiAuditorClient(BaseLLMAuditorClient):
     provider = "gemini"
+
+    async def _invoke_json_object(
+        self,
+        client: httpx.AsyncClient,
+        system_prompt: str,
+        user_prompt: str,
+        *,
+        tool_name: str,
+        json_schema: dict[str, Any],
+    ) -> dict[str, Any]:
+        _ = (tool_name, json_schema)
+        payload = {
+            "systemInstruction": {"parts": [{"text": system_prompt}]},
+            "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
+            "generationConfig": {
+                "temperature": 0,
+                "responseMimeType": "application/json",
+            },
+        }
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent"
+        resp = await client.post(
+            url,
+            headers={
+                "x-goog-api-key": self.api_key,
+                "Content-Type": "application/json",
+            },
+            json=payload,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        candidates = data.get("candidates", [])
+        if not candidates:
+            return {}
+        parts = candidates[0].get("content", {}).get("parts", [])
+        text = "".join(str(p.get("text", "")) for p in parts if isinstance(p, dict))
+        return json.loads(text) if text.strip() else {}
 
     async def _invoke_structured(
         self,

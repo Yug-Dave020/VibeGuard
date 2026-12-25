@@ -9,8 +9,12 @@ from pathlib import Path
 import httpx
 
 from scanner_semantic.llm_client import create_auditor_client, is_api_key_configured
+from scanner_semantic.product_analyzer import (
+    analyze_repo_product_uniqueness,
+    analyze_url_product_uniqueness,
+)
 from scanner_semantic.slicer import build_context_slices
-from shared.schemas.finding import Finding, ProductUniquenessReport
+from shared.schemas.finding import Finding
 
 logger = logging.getLogger(__name__)
 
@@ -94,7 +98,8 @@ async def run_semantic_security_audit_async(
     return enriched, True, len(slices)
 
 
-def run_product_uniqueness_analysis(repo_path: Path) -> ProductUniquenessReport:
-    """Placeholder interface for Phase 4 product uniqueness and UX quality analysis."""
-    _ = repo_path
-    return ProductUniquenessReport()
+__all__ = [
+    "analyze_repo_product_uniqueness",
+    "analyze_url_product_uniqueness",
+    "run_semantic_security_audit_async",
+]
