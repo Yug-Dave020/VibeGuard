@@ -115,67 +115,64 @@
       "additionalProperties": false,
       "description": "Top-level Product & Uniqueness Report section of a ScanReport.\n\nStrictly isolated from SecurityAuditReport so product/UX evaluations\nnever mix with vulnerability findings.",
       "properties": {
+        "meaningfulness_score": {
+          "description": "Problem clarity and real-world utility score (0-100).",
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Meaningfulness Score",
+          "type": "integer"
+        },
         "uniqueness_score": {
-          "anyOf": [
-            {
-              "maximum": 100.0,
-              "minimum": 0.0,
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Estimated product differentiation score from 0 (generic boilerplate) to 100 (highly original).",
-          "title": "Uniqueness Score"
+          "description": "Product originality and differentiation score (0-100).",
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Uniqueness Score",
+          "type": "integer"
         },
-        "ux_quality_score": {
-          "anyOf": [
-            {
-              "maximum": 100.0,
-              "minimum": 0.0,
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Overall UX and product polish score from 0 to 100.",
-          "title": "Ux Quality Score"
+        "modernity_score": {
+          "description": "UX readiness, state architecture, accessibility, and polish score (0-100).",
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Modernity Score",
+          "type": "integer"
         },
-        "summary": {
-          "default": "",
-          "description": "Executive summary of product originality and UX quality.",
-          "title": "Summary",
+        "security_posture_score": {
+          "description": "Deterministic security score computed by backend Phase 2 + Phase 3 audits (0-100).",
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Security Posture Score",
+          "type": "integer"
+        },
+        "verdict": {
+          "description": "Concise executive product evaluation (max 3 sentences).",
+          "minLength": 1,
+          "title": "Verdict",
           "type": "string"
         },
-        "template_similarity_notes": {
-          "description": "Observations on generic AI/template patterns detected across the app.",
+        "strengths": {
+          "description": "Notable implementations and engineering wins.",
           "items": {
             "type": "string"
           },
-          "title": "Template Similarity Notes",
+          "title": "Strengths",
           "type": "array"
         },
-        "ux_observations": {
-          "description": "Usability, accessibility, and interaction quality observations.",
+        "market_risks": {
+          "description": "Functional gaps, missing guardrails, and scalability or differentiation risks.",
           "items": {
             "type": "string"
           },
-          "title": "Ux Observations",
-          "type": "array"
-        },
-        "differentiation_recommendations": {
-          "description": "Concrete suggestions to improve product uniqueness and user value.",
-          "items": {
-            "type": "string"
-          },
-          "title": "Differentiation Recommendations",
+          "title": "Market Risks",
           "type": "array"
         }
       },
+      "required": [
+        "meaningfulness_score",
+        "uniqueness_score",
+        "modernity_score",
+        "security_posture_score",
+        "verdict"
+      ],
       "title": "ProductUniquenessReport",
       "type": "object"
     },
@@ -323,8 +320,16 @@
       "description": "Dedicated Security Audit object containing vulnerability findings."
     },
     "product_uniqueness_report": {
-      "$ref": "#/$defs/ProductUniquenessReport",
-      "description": "Dedicated Product & Uniqueness Report object containing originality and UX analysis."
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ProductUniquenessReport"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Dedicated Product & Uniqueness Report object (optional/nullable for backward compatibility)."
     }
   },
   "required": [

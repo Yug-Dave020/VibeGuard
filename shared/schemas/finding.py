@@ -154,33 +154,42 @@ class ProductUniquenessReport(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    uniqueness_score: float | None = Field(
-        default=None,
-        ge=0.0,
-        le=100.0,
-        description="Estimated product differentiation score from 0 (generic boilerplate) to 100 (highly original).",
+    meaningfulness_score: int = Field(
+        ...,
+        ge=0,
+        le=100,
+        description="Problem clarity and real-world utility score (0-100).",
     )
-    ux_quality_score: float | None = Field(
-        default=None,
-        ge=0.0,
-        le=100.0,
-        description="Overall UX and product polish score from 0 to 100.",
+    uniqueness_score: int = Field(
+        ...,
+        ge=0,
+        le=100,
+        description="Product originality and differentiation score (0-100).",
     )
-    summary: str = Field(
-        default="",
-        description="Executive summary of product originality and UX quality.",
+    modernity_score: int = Field(
+        ...,
+        ge=0,
+        le=100,
+        description="UX readiness, state architecture, accessibility, and polish score (0-100).",
     )
-    template_similarity_notes: list[str] = Field(
+    security_posture_score: int = Field(
+        ...,
+        ge=0,
+        le=100,
+        description="Deterministic security score computed by backend Phase 2 + Phase 3 audits (0-100).",
+    )
+    verdict: str = Field(
+        ...,
+        min_length=1,
+        description="Concise executive product evaluation (max 3 sentences).",
+    )
+    strengths: list[str] = Field(
         default_factory=list,
-        description="Observations on generic AI/template patterns detected across the app.",
+        description="Notable implementations and engineering wins.",
     )
-    ux_observations: list[str] = Field(
+    market_risks: list[str] = Field(
         default_factory=list,
-        description="Usability, accessibility, and interaction quality observations.",
-    )
-    differentiation_recommendations: list[str] = Field(
-        default_factory=list,
-        description="Concrete suggestions to improve product uniqueness and user value.",
+        description="Functional gaps, missing guardrails, and scalability or differentiation risks.",
     )
 
 
@@ -215,7 +224,7 @@ class ScanReport(BaseModel):
         default_factory=SecurityAuditReport,
         description="Dedicated Security Audit object containing vulnerability findings.",
     )
-    product_uniqueness_report: ProductUniquenessReport = Field(
-        default_factory=ProductUniquenessReport,
-        description="Dedicated Product & Uniqueness Report object containing originality and UX analysis.",
+    product_uniqueness_report: ProductUniquenessReport | None = Field(
+        default=None,
+        description="Dedicated Product & Uniqueness Report object (optional/nullable for backward compatibility).",
     )
