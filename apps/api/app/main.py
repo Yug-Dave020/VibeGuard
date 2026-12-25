@@ -78,7 +78,12 @@ repo_rate_limiter = RedisTokenBucketLimiter(
 
 @asynccontextmanager
 async def lifespan(application: FastAPI) -> AsyncGenerator[None, None]:
-    application.state.redis = Redis.from_url(settings.redis_url, decode_responses=True)
+    application.state.redis = Redis.from_url(
+        settings.redis_url,
+        decode_responses=True,
+        health_check_interval=30,
+        retry_on_timeout=True,
+    )
     application.state.arq_pool = None
     try:
         yield
@@ -110,7 +115,12 @@ app.add_middleware(
 async def get_redis(request: Request) -> Redis:
     redis_client: Redis | None = getattr(request.app.state, "redis", None)
     if redis_client is None:
-        redis_client = Redis.from_url(settings.redis_url, decode_responses=True)
+        redis_client = Redis.from_url(
+            settings.redis_url,
+            decode_responses=True,
+            health_check_interval=30,
+            retry_on_timeout=True,
+        )
         request.app.state.redis = redis_client
     return redis_client
 

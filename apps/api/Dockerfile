@@ -30,11 +30,15 @@ COPY --chown=appuser:appuser services/scanner-static/rules /app/rules
 COPY --chown=appuser:appuser services/scanner-semantic/scanner_semantic /app/scanner_semantic
 COPY --chown=appuser:appuser apps/api/security /app/security
 COPY --chown=appuser:appuser apps/api/app /app/app
+COPY --chown=appuser:appuser apps/api/start.sh /app/start.sh
+
+# Normalize line endings and executable bit so Windows builds never break Linux shells.
+RUN sed -i 's/\r$//' /app/start.sh && chmod 0755 /app/start.sh
 
 EXPOSE 8000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+    CMD ["python", "-c", "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:' + os.environ.get('PORT', '8000') + '/health', timeout=3)"]
 
 USER appuser
 

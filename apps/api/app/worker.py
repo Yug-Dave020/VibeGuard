@@ -176,7 +176,12 @@ async def run_repo_scan_job(
 
 async def startup(ctx: dict[str, Any]) -> None:
     ctx["app_env"] = settings.app_env
-    ctx["redis"] = Redis.from_url(settings.redis_url, decode_responses=True)
+    ctx["redis"] = Redis.from_url(
+        settings.redis_url,
+        decode_responses=True,
+        health_check_interval=30,
+        retry_on_timeout=True,
+    )
 
 
 async def shutdown(ctx: dict[str, Any]) -> None:
@@ -196,3 +201,4 @@ class WorkerSettings:
     on_shutdown = shutdown
     redis_settings = RedisSettings.from_dsn(settings.redis_url)
     job_timeout = settings.worker_repo_job_timeout_seconds
+    max_jobs = settings.worker_max_jobs

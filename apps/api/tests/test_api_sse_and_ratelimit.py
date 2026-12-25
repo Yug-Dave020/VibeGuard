@@ -328,3 +328,27 @@ async def test_repo_rate_limiting_caching_and_force_rescan(monkeypatch: pytest.M
             assert "Rate limit exceeded" in throttled.json()["detail"]
     finally:
         app.dependency_overrides.clear()
+
+
+def test_settings_accepts_neon_and_upstash_tls_urls() -> None:
+    from app.config import Settings
+    from arq.connections import RedisSettings
+
+    cfg = Settings(
+        database_url="postgresql://neondb_owner:pass@ep-demo.us-east-2.aws.neon.tech/neondb?sslmode=require&channel_binding=require",
+        redis_url="rediss://default:token@us1-demo.upstash.io:6379",
+    )
+    assert cfg.database_url == (
+        "postgresql+asyncpg://neondb_owner:pass@ep-demo.us-east-2.aws.neon.tech/neondb?ssl=require"
+    )
+    assert cfg.redis_url == "rediss://default:token@us1-demo.upstash.io:6379"
+
+    arq_redis = RedisSettings.from_dsn(cfg.redis_url)
+    assert arq_redis.ssl is True
+    assert arq_redis.host == "us1-demo.upstash.io"
+
+    cfg_direct = Settings(
+        database_url="postgresql+asyncpg://user:pass@db.neon.tech/app?ssl=require",
+        redis_url="redis://localhost:6379/0",
+    )
+    assert cfg_direct.database_url == "postgresql+asyncpg://user:pass@db.neon.tech/app?ssl=require"
