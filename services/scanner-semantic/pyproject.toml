@@ -15,3 +15,6 @@ dependencies = [
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["scanner_semantic*"]
+
+[tool.pyrefly]
+search-path = [".", "../..", "../scanner-static", "../../apps/api"]
