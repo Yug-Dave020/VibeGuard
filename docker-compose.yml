@@ -93,8 +93,11 @@ services:
       context: ./apps/web
       dockerfile: Dockerfile
     container_name: vibeguard-web
+    env_file:
+      - ./apps/web/.env.local
     environment:
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+      AUTH_TRUST_HOST: "true"
     ports:
       - "${WEB_PORT:-3000}:3000"
     depends_on:

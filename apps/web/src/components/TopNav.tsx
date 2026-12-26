@@ -2,6 +2,7 @@
 
 import { motion } from "framer-motion";
 import { Command, Shield } from "lucide-react";
+import { GitHubAuthControl } from "@/components/GitHubAuthControl";
 
 export type ActiveReportTab = "security" | "product";
 
@@ -86,14 +87,18 @@ export function TopNav({
           })}
         </div>
 
-        <button
-          type="button"
-          onClick={onOpenPalette}
-          className="hidden shrink-0 items-center gap-1.5 rounded-md border border-white/[0.08] bg-[#0F1012] px-2 py-1 text-xs text-[#8A8F98] transition-colors duration-150 hover:border-white/[0.16] hover:text-[#F7F8F8] sm:inline-flex"
-        >
-          <Command className="h-3 w-3" />
-          <span className="font-mono text-[11px] tabular-nums">K</span>
-        </button>
+        <div className="flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={onOpenPalette}
+            className="hidden shrink-0 items-center gap-1.5 rounded-md border border-white/[0.08] bg-[#0F1012] px-2 py-1 text-xs text-[#8A8F98] transition-colors duration-150 hover:border-white/[0.16] hover:text-[#F7F8F8] sm:inline-flex"
+          >
+            <Command className="h-3 w-3" />
+            <span className="font-mono text-[11px] tabular-nums">K</span>
+          </button>
+
+          <GitHubAuthControl />
+        </div>
       </div>
     </header>
   );

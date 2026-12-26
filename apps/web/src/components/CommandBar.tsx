@@ -121,8 +121,12 @@ export function CommandBar({
               </div>
 
               {mode === "url" ? (
-                <div className="flex min-w-0 flex-1 items-center gap-2 pl-1">
+                <div
+                  key="url-input-group"
+                  className="flex min-w-0 flex-1 items-center gap-2 pl-1"
+                >
                   <input
+                    key="url-text-input"
                     ref={inputRef}
                     type="text"
                     value={urlInput}
@@ -146,8 +150,12 @@ export function CommandBar({
                   </button>
                 </div>
               ) : (
-                <div className="flex min-w-0 flex-1 items-center gap-2 pl-1">
+                <div
+                  key="repo-input-group"
+                  className="flex min-w-0 flex-1 items-center gap-2 pl-1"
+                >
                   <input
+                    key="repo-zip-file-input"
                     ref={fileInputRef}
                     type="file"
                     accept=".zip,application/zip"
@@ -182,6 +190,7 @@ export function CommandBar({
                     </div>
                   ) : (
                     <input
+                      key="repo-text-input"
                       ref={inputRef}
                       type="text"
                       value={repoUrlInput}

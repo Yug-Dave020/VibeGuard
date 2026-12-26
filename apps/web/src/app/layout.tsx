@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Inter, JetBrains_Mono } from "next/font/google";
+import { AuthProvider } from "@/components/AuthProvider";
 import "./globals.css";
 
 const inter = Inter({
@@ -31,7 +32,7 @@ export default function RootLayout({
       className={`${inter.variable} ${jetbrainsMono.variable} dark`}
     >
       <body className="min-h-screen bg-[#08090A] font-sans text-[#F7F8F8] antialiased selection:bg-[#5E6AD2]/30 selection:text-[#F7F8F8]">
-        {children}
+        <AuthProvider>{children}</AuthProvider>
       </body>
     </html>
   );
