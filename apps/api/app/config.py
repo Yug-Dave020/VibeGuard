@@ -29,6 +29,7 @@ class Settings(BaseSettings):
     rate_limit_repo_scans_per_hour: int = 5
     rate_limit_url_scans_per_hour: int = 15
     trust_proxy_headers: bool = False
+    internal_api_secret: str = ""
     scan_cache_ttl_seconds: int = 3600
     scan_ttl_seconds: int = 3600
     worker_repo_job_timeout_seconds: int = 180

@@ -14,6 +14,8 @@ services:
         value: info
       - key: TRUST_PROXY_HEADERS
         value: "true"
+      - key: INTERNAL_API_SECRET
+        sync: false
       - key: WORKER_MAX_JOBS
         value: "1"
       - key: RATE_LIMIT_REPO_SCANS_PER_HOUR

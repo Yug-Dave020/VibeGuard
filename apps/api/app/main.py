@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
+import hmac
+import re
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import Annotated, Any
@@ -33,6 +36,7 @@ from security.rate_limit import RedisTokenBucketLimiter, extract_client_ip
 from security.ssrf import SSRFBlockedError, validate_and_resolve_url
 
 from app.config import settings
+from app.db import PostgresScanStore, ScanHistoryStore, ScanSummaryRecord
 from app.sse import (
     get_cached_scan_job,
     get_scan_state,
@@ -44,6 +48,7 @@ from app.sse import (
 from shared.schemas.finding import ScanStatus
 
 _ZIP_MAGIC_PREFIXES = (b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08")
+_VALID_USER_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 
 
 class UrlScanRequest(BaseModel):
@@ -85,9 +90,13 @@ async def lifespan(application: FastAPI) -> AsyncGenerator[None, None]:
         retry_on_timeout=True,
     )
     application.state.arq_pool = None
+    scan_store = PostgresScanStore(settings.database_url)
+    await scan_store.ensure_schema()
+    application.state.scan_store = scan_store
     try:
         yield
     finally:
+        await scan_store.close()
         arq_pool: ArqRedis | None = getattr(application.state, "arq_pool", None)
         if arq_pool is not None:
             await arq_pool.aclose()
@@ -133,9 +142,67 @@ async def get_arq_pool(request: Request) -> ArqRedis:
     return arq_pool
 
 
-def _resolve_tenant_scope(request: Request) -> str:
-    # Prefer server-authenticated tenant identity when present; otherwise bind to the
+async def get_scan_store(request: Request) -> ScanHistoryStore:
+    store: ScanHistoryStore | None = getattr(request.app.state, "scan_store", None)
+    if store is None:
+        store = PostgresScanStore(settings.database_url)
+        request.app.state.scan_store = store
+    return store
+
+
+def _verify_internal_secret(request: Request) -> bool:
+    expected = settings.internal_api_secret.strip()
+    if not expected:
+        return True
+    provided = (request.headers.get("x-internal-secret") or "").strip()
+    return bool(provided) and hmac.compare_digest(provided, expected)
+
+
+def _extract_user_id(request: Request, *, required: bool = False) -> str | None:
+    raw_user = (request.headers.get("x-user-id") or "").strip()
+    if not raw_user:
+        if required:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Authentication required (missing X-User-Id header).",
+            )
+        return None
+    if not _verify_internal_secret(request):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid internal authentication secret.",
+        )
+    if not _VALID_USER_ID_RE.match(raw_user):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid X-User-Id header format.",
+        )
+    return raw_user
+
+
+def _sign_stream_token(job_id: str) -> str:
+    key = (settings.internal_api_secret or settings.redis_url).encode()
+    return hmac.new(key, f"sse:{job_id}".encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def _verify_stream_token(job_id: str, token: str | None) -> bool:
+    if not token:
+        return False
+    return hmac.compare_digest(token.strip(), _sign_stream_token(job_id))
+
+
+def _build_stream_url(job_id: str, *, include_token: bool) -> str:
+    base = f"/api/scans/{job_id}/stream"
+    if not include_token:
+        return base
+    return f"{base}?st={_sign_stream_token(job_id)}"
+
+
+def _resolve_tenant_scope(request: Request, user_id: str | None = None) -> str:
+    # Prefer verified user or server-authenticated tenant identity; otherwise bind to the
     # verified socket peer IP (ignoring untrusted X-Forwarded-For unless proxy trust is enabled).
+    if user_id:
+        return f"user:{user_id}"
     auth_tenant = getattr(request.state, "tenant_id", None)
     if isinstance(auth_tenant, str) and auth_tenant.strip():
         return f"tenant:{auth_tenant.strip()}"
@@ -192,8 +259,10 @@ async def enqueue_url_scan(
     response: Response,
     redis: Annotated[Redis, Depends(get_redis)],
     arq_pool: Annotated[ArqRedis, Depends(get_arq_pool)],
+    scan_store: Annotated[ScanHistoryStore, Depends(get_scan_store)],
 ) -> EnqueueScanResponse:
     await _enforce_rate_limit(request, response, redis, url_rate_limiter, "URL")
+    user_id = _extract_user_id(request, required=False)
 
     # Validate target before enqueuing so blocked internal/metadata targets fail fast;
     # the worker re-validates immediately prior to fetching to mitigate DNS rebinding.
@@ -205,7 +274,7 @@ async def enqueue_url_scan(
             detail=str(exc),
         ) from exc
 
-    tenant_scope = _resolve_tenant_scope(request)
+    tenant_scope = _resolve_tenant_scope(request, user_id=user_id)
     if not payload.force_rescan:
         cached_job_id = await get_cached_scan_job(
             redis, "url", resolved.url, tenant_scope=tenant_scope
@@ -215,7 +284,7 @@ async def enqueue_url_scan(
                 job_id=cached_job_id,
                 status=ScanStatus.COMPLETED,
                 target=resolved.url,
-                stream_url=f"/api/scans/{cached_job_id}/stream",
+                stream_url=_build_stream_url(cached_job_id, include_token=bool(user_id)),
                 cached=True,
             )
 
@@ -227,13 +296,19 @@ async def enqueue_url_scan(
         ttl_seconds=settings.scan_ttl_seconds,
         tenant_scope=tenant_scope,
     )
+    await scan_store.create_scan(
+        scan_id=job_id,
+        target=resolved.url,
+        mode="url",
+        user_id=user_id,
+    )
     await arq_pool.enqueue_job("run_url_scan_job", job_id, resolved.url, tenant_scope)
 
     return EnqueueScanResponse(
         job_id=job_id,
         status=ScanStatus.PENDING,
         target=resolved.url,
-        stream_url=f"/api/scans/{job_id}/stream",
+        stream_url=_build_stream_url(job_id, include_token=bool(user_id)),
     )
 
 
@@ -248,11 +323,13 @@ async def enqueue_repo_scan(
     response: Response,
     redis: Annotated[Redis, Depends(get_redis)],
     arq_pool: Annotated[ArqRedis, Depends(get_arq_pool)],
+    scan_store: Annotated[ScanHistoryStore, Depends(get_scan_store)],
     repo_url: Annotated[str | None, Form()] = None,
     archive: Annotated[UploadFile | None, File()] = None,
     force_rescan: Annotated[bool, Form()] = False,
 ) -> EnqueueScanResponse:
     await _enforce_rate_limit(request, response, redis, repo_rate_limiter, "repository")
+    user_id = _extract_user_id(request, required=False)
 
     cleaned_repo = (repo_url or "").strip() or None
     has_file = archive is not None and bool(archive.filename)
@@ -263,7 +340,7 @@ async def enqueue_repo_scan(
             detail="Provide either a public GitHub repo_url or an uploaded .zip archive (not both).",
         )
 
-    tenant_scope = _resolve_tenant_scope(request)
+    tenant_scope = _resolve_tenant_scope(request, user_id=user_id)
     if cleaned_repo is not None:
         try:
             normalized_repo = validate_github_repo_url(cleaned_repo)
@@ -280,7 +357,7 @@ async def enqueue_repo_scan(
                     job_id=cached_job_id,
                     status=ScanStatus.COMPLETED,
                     target=target_label,
-                    stream_url=f"/api/scans/{cached_job_id}/stream",
+                    stream_url=_build_stream_url(cached_job_id, include_token=bool(user_id)),
                     cached=True,
                 )
 
@@ -291,6 +368,12 @@ async def enqueue_repo_scan(
             target_label,
             ttl_seconds=settings.scan_ttl_seconds,
             tenant_scope=tenant_scope,
+        )
+        await scan_store.create_scan(
+            scan_id=job_id,
+            target=target_label,
+            mode="repo",
+            user_id=user_id,
         )
         await arq_pool.enqueue_job(
             "run_repo_scan_job",
@@ -304,7 +387,7 @@ async def enqueue_repo_scan(
             job_id=job_id,
             status=ScanStatus.PENDING,
             target=target_label,
-            stream_url=f"/api/scans/{job_id}/stream",
+            stream_url=_build_stream_url(job_id, include_token=bool(user_id)),
         )
 
     assert archive is not None
@@ -337,6 +420,12 @@ async def enqueue_repo_scan(
         ttl_seconds=settings.scan_ttl_seconds,
         tenant_scope=tenant_scope,
     )
+    await scan_store.create_scan(
+        scan_id=job_id,
+        target=target_label,
+        mode="zip",
+        user_id=user_id,
+    )
     await store_archive_payload(
         redis,
         job_id,
@@ -357,8 +446,18 @@ async def enqueue_repo_scan(
         job_id=job_id,
         status=ScanStatus.PENDING,
         target=target_label,
-        stream_url=f"/api/scans/{job_id}/stream",
+        stream_url=_build_stream_url(job_id, include_token=bool(user_id)),
     )
+
+
+@app.get("/api/scans/me", response_model=list[ScanSummaryRecord], tags=["scans"])
+async def list_my_scans(
+    request: Request,
+    scan_store: Annotated[ScanHistoryStore, Depends(get_scan_store)],
+) -> list[ScanSummaryRecord]:
+    user_id = _extract_user_id(request, required=True)
+    assert user_id is not None
+    return await scan_store.list_user_scans(user_id, limit=50)
 
 
 @app.get("/api/scans/{job_id}/stream", tags=["scans"])
@@ -366,9 +465,14 @@ async def stream_url_scan(
     job_id: str,
     request: Request,
     redis: Annotated[Redis, Depends(get_redis)],
+    st: str | None = None,
 ) -> StreamingResponse:
-    tenant_scope = _resolve_tenant_scope(request)
-    if not await verify_scan_access(redis, job_id, tenant_scope=tenant_scope):
+    user_id = _extract_user_id(request, required=False)
+    tenant_scope = _resolve_tenant_scope(request, user_id=user_id)
+    authorized = _verify_stream_token(job_id, st) or await verify_scan_access(
+        redis, job_id, tenant_scope=tenant_scope
+    )
+    if not authorized:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Scan job not found.")
 
     return StreamingResponse(
@@ -387,9 +491,13 @@ async def get_url_scan(
     job_id: str,
     request: Request,
     redis: Annotated[Redis, Depends(get_redis)],
+    scan_store: Annotated[ScanHistoryStore, Depends(get_scan_store)],
 ) -> dict[str, Any]:
-    tenant_scope = _resolve_tenant_scope(request)
+    user_id = _extract_user_id(request, required=False)
+    tenant_scope = _resolve_tenant_scope(request, user_id=user_id)
     state = await get_scan_state(redis, job_id, tenant_scope=tenant_scope)
+    if state is None and user_id is not None:
+        state = await scan_store.get_scan_for_user(job_id, user_id)
     if state is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Scan job not found.")
     return state

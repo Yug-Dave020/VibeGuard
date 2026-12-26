@@ -15,6 +15,7 @@ from scanner_static.main import run_repo_static_scan
 from security.ssrf import SSRFBlockedError
 
 from app.config import settings
+from app.db import PostgresScanStore, ScanHistoryStore
 from app.scanner.url_scanner import run_live_url_scan
 from app.sse import (
     cache_completed_scan_job,
@@ -24,6 +25,12 @@ from app.sse import (
     save_scan_report,
 )
 from shared.schemas.finding import ScanStatus
+
+
+async def _persist_failed(ctx: dict[str, Any], job_id: str, msg: str) -> None:
+    store: ScanHistoryStore | None = ctx.get("scan_store")
+    if store is not None:
+        await store.mark_failed(job_id, msg)
 
 
 async def run_url_scan_job(
@@ -62,19 +69,29 @@ async def run_url_scan_job(
     except TimeoutError:
         msg = f"Live URL scan timed out after {inner_timeout}s."
         await mark_scan_failed(redis, job_id, msg, ttl_seconds=ttl)
+        await _persist_failed(ctx, job_id, msg)
         return {"job_id": job_id, "status": ScanStatus.FAILED.value, "error": msg}
     except SSRFBlockedError as exc:
-        await mark_scan_failed(redis, job_id, f"SSRF Guard blocked target: {exc}", ttl_seconds=ttl)
+        msg = f"SSRF Guard blocked target: {exc}"
+        await mark_scan_failed(redis, job_id, msg, ttl_seconds=ttl)
+        await _persist_failed(ctx, job_id, msg)
         return {"job_id": job_id, "status": ScanStatus.FAILED.value, "error": str(exc)}
     except httpx.HTTPError as exc:
-        await mark_scan_failed(redis, job_id, f"Target request failed: {exc}", ttl_seconds=ttl)
+        msg = f"Target request failed: {exc}"
+        await mark_scan_failed(redis, job_id, msg, ttl_seconds=ttl)
+        await _persist_failed(ctx, job_id, msg)
         return {"job_id": job_id, "status": ScanStatus.FAILED.value, "error": str(exc)}
     # Ensure any unexpected worker failure emits a terminal SSE error so clients do not hang.
     except Exception as exc:  # noqa: BLE001
-        await mark_scan_failed(redis, job_id, f"Unexpected scan error: {exc}", ttl_seconds=ttl)
+        msg = f"Unexpected scan error: {exc}"
+        await mark_scan_failed(redis, job_id, msg, ttl_seconds=ttl)
+        await _persist_failed(ctx, job_id, msg)
         return {"job_id": job_id, "status": ScanStatus.FAILED.value, "error": str(exc)}
 
     await save_scan_report(redis, job_id, report, ttl_seconds=ttl)
+    store: ScanHistoryStore | None = ctx.get("scan_store")
+    if store is not None:
+        await store.mark_completed(job_id, report)
     if tenant_scope:
         await cache_completed_scan_job(
             redis,
@@ -131,6 +148,7 @@ async def run_repo_scan_job(
         if not archive_bytes:
             msg = "Uploaded archive payload expired or was missing before worker execution."
             await mark_scan_failed(redis, job_id, msg, ttl_seconds=ttl)
+            await _persist_failed(ctx, job_id, msg)
             return {"job_id": job_id, "status": ScanStatus.FAILED.value, "error": msg}
 
     try:
@@ -147,16 +165,24 @@ async def run_repo_scan_job(
     except TimeoutError:
         msg = f"Repository scan timed out after {inner_timeout}s."
         await mark_scan_failed(redis, job_id, msg, ttl_seconds=ttl)
+        await _persist_failed(ctx, job_id, msg)
         return {"job_id": job_id, "status": ScanStatus.FAILED.value, "error": msg}
     except IngestionError as exc:
-        await mark_scan_failed(redis, job_id, f"Repository ingestion rejected: {exc}", ttl_seconds=ttl)
+        msg = f"Repository ingestion rejected: {exc}"
+        await mark_scan_failed(redis, job_id, msg, ttl_seconds=ttl)
+        await _persist_failed(ctx, job_id, msg)
         return {"job_id": job_id, "status": ScanStatus.FAILED.value, "error": str(exc)}
     # Ensure any unexpected worker failure emits a terminal SSE error so clients do not hang.
     except Exception as exc:  # noqa: BLE001
-        await mark_scan_failed(redis, job_id, f"Unexpected static scan error: {exc}", ttl_seconds=ttl)
+        msg = f"Unexpected static scan error: {exc}"
+        await mark_scan_failed(redis, job_id, msg, ttl_seconds=ttl)
+        await _persist_failed(ctx, job_id, msg)
         return {"job_id": job_id, "status": ScanStatus.FAILED.value, "error": str(exc)}
 
     await save_scan_report(redis, job_id, report, ttl_seconds=ttl)
+    store: ScanHistoryStore | None = ctx.get("scan_store")
+    if store is not None:
+        await store.mark_completed(job_id, report)
     if repo_url and tenant_scope:
         await cache_completed_scan_job(
             redis,
@@ -182,9 +208,15 @@ async def startup(ctx: dict[str, Any]) -> None:
         health_check_interval=30,
         retry_on_timeout=True,
     )
+    scan_store = PostgresScanStore(settings.database_url)
+    await scan_store.ensure_schema()
+    ctx["scan_store"] = scan_store
 
 
 async def shutdown(ctx: dict[str, Any]) -> None:
+    scan_store: ScanHistoryStore | None = ctx.get("scan_store")
+    if scan_store is not None:
+        await scan_store.close()
     redis: Redis | None = ctx.get("redis")
     if redis is not None:
         await redis.aclose()

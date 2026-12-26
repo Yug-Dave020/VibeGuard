@@ -7,9 +7,9 @@ import zipfile
 
 import httpx
 import pytest
-from app.main import app, get_arq_pool, get_redis
+from app.main import app, get_arq_pool, get_redis, get_scan_store
 from scanner_static.main import run_repo_static_scan
-from tests.test_api_sse_and_ratelimit import FakeArqPool, FakeRedis
+from tests.test_api_sse_and_ratelimit import FakeArqPool, FakeRedis, _NoopScanStore
 
 from shared.schemas.finding import ScanStatus, SecurityGrade, Severity
 
@@ -155,6 +155,7 @@ async def test_post_scans_repo_git_and_zip_multipart(monkeypatch: pytest.MonkeyP
     monkeypatch.setattr("app.main.repo_rate_limiter.capacity", 10)
     app.dependency_overrides[get_redis] = lambda: fake_redis
     app.dependency_overrides[get_arq_pool] = lambda: fake_arq
+    app.dependency_overrides[get_scan_store] = lambda: _NoopScanStore()
 
     try:
         transport = httpx.ASGITransport(app=app)

@@ -7,7 +7,7 @@ from typing import Any
 
 import httpx
 import pytest
-from app.main import app, get_arq_pool, get_redis
+from app.main import app, get_arq_pool, get_redis, get_scan_store
 from app.sse import save_scan_report
 
 from shared.schemas.finding import (
@@ -116,6 +116,29 @@ class FakeArqPool:
         self.enqueued.append((function_name, args))
 
 
+class _NoopScanStore:
+    async def ensure_schema(self) -> bool:
+        return True
+
+    async def create_scan(self, **_kwargs: Any) -> None:
+        return None
+
+    async def mark_completed(self, *_args: Any, **_kwargs: Any) -> None:
+        return None
+
+    async def mark_failed(self, *_args: Any, **_kwargs: Any) -> None:
+        return None
+
+    async def list_user_scans(self, *_args: Any, **_kwargs: Any) -> list[Any]:
+        return []
+
+    async def get_scan_for_user(self, *_args: Any, **_kwargs: Any) -> None:
+        return None
+
+    async def close(self) -> None:
+        return None
+
+
 @pytest.mark.asyncio
 async def test_enqueue_ssrf_block_rate_limit_and_sse_stream(monkeypatch: pytest.MonkeyPatch) -> None:
     fake_redis = FakeRedis()
@@ -138,6 +161,7 @@ async def test_enqueue_ssrf_block_rate_limit_and_sse_stream(monkeypatch: pytest.
 
     app.dependency_overrides[get_redis] = lambda: fake_redis
     app.dependency_overrides[get_arq_pool] = lambda: fake_arq
+    app.dependency_overrides[get_scan_store] = lambda: _NoopScanStore()
 
     try:
         transport = httpx.ASGITransport(app=app)
@@ -214,6 +238,7 @@ async def test_repo_rate_limiting_caching_and_force_rescan(monkeypatch: pytest.M
 
     app.dependency_overrides[get_redis] = lambda: fake_redis
     app.dependency_overrides[get_arq_pool] = lambda: fake_arq
+    app.dependency_overrides[get_scan_store] = lambda: _NoopScanStore()
 
     try:
         transport = httpx.ASGITransport(app=app)

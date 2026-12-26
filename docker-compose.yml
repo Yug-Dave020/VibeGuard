@@ -42,6 +42,7 @@ services:
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
       RATE_LIMIT_REPO_SCANS_PER_HOUR: ${RATE_LIMIT_REPO_SCANS_PER_HOUR:-5}
       RATE_LIMIT_URL_SCANS_PER_HOUR: ${RATE_LIMIT_URL_SCANS_PER_HOUR:-15}
+      INTERNAL_API_SECRET: ${INTERNAL_API_SECRET:-}
       SCAN_CACHE_TTL_SECONDS: ${SCAN_CACHE_TTL_SECONDS:-3600}
       LLM_PROVIDER: ${LLM_PROVIDER:-openai}
       LLM_MODEL: ${LLM_MODEL:-}
@@ -97,6 +98,8 @@ services:
       - ./apps/web/.env.local
     environment:
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+      INTERNAL_API_URL: http://api:8000
+      INTERNAL_API_SECRET: ${INTERNAL_API_SECRET:-}
       AUTH_TRUST_HOST: "true"
     ports:
       - "${WEB_PORT:-3000}:3000"

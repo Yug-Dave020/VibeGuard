@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { AlertCircle } from "lucide-react";
+import { useSession } from "next-auth/react";
 import { CommandBar, type ScanInputMode } from "@/components/CommandBar";
 import {
   CommandPalette,
@@ -41,6 +42,7 @@ function isEditableElement(target: EventTarget | null): boolean {
 }
 
 export function ScannerDashboard({ apiBaseUrl }: ScannerDashboardProps) {
+  const { data: session } = useSession();
   const [activeTab, setActiveTab] = useState<ActiveReportTab>("security");
   const [scanMode, setScanMode] = useState<ScanInputMode>("url");
   const [activeStreamMode, setActiveStreamMode] =
@@ -196,6 +198,14 @@ export function ScannerDashboard({ apiBaseUrl }: ScannerDashboardProps) {
   async function handleStartScan(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
+    const isSignedIn = Boolean(session?.user?.username);
+    const urlEndpoint = isSignedIn
+      ? "/api/scans/url"
+      : `${apiBaseUrl}/api/scans/url`;
+    const repoEndpoint = isSignedIn
+      ? "/api/scans/repo"
+      : `${apiBaseUrl}/api/scans/repo`;
+
     let responsePromise: Promise<Response>;
 
     if (scanMode === "url") {
@@ -208,7 +218,7 @@ export function ScannerDashboard({ apiBaseUrl }: ScannerDashboardProps) {
         ? trimmed
         : `https://${trimmed}`;
 
-      responsePromise = fetch(`${apiBaseUrl}/api/scans/url`, {
+      responsePromise = fetch(urlEndpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ url: normalizedUrl }),
@@ -229,7 +239,7 @@ export function ScannerDashboard({ apiBaseUrl }: ScannerDashboardProps) {
         formData.append("repo_url", trimmedRepo);
       }
 
-      responsePromise = fetch(`${apiBaseUrl}/api/scans/repo`, {
+      responsePromise = fetch(repoEndpoint, {
         method: "POST",
         body: formData,
       });
