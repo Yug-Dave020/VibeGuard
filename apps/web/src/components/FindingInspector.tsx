@@ -68,25 +68,31 @@ export function FindingInspector({
         >
           <div className="p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2 text-[11px]">
                 <span
-                  className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 font-mono text-[11px] font-medium ${sevStyle.pill}`}
+                  className={`inline-flex items-center gap-1.5 font-mono font-medium uppercase tracking-wide ${sevStyle.text}`}
                 >
                   <span className={`h-1.5 w-1.5 rounded-full ${sevStyle.dot}`} />
                   {finding.severity}
                 </span>
                 {finding.cwe ? (
-                  <span className="rounded-md border border-white/[0.08] bg-[#15171A] px-2 py-0.5 font-mono text-[11px] tabular-nums text-[#F7F8F8]">
-                    {finding.cwe}
-                  </span>
+                  <>
+                    <span aria-hidden="true" className="text-zinc-600">
+                      ·
+                    </span>
+                    <span className="font-mono tabular-nums text-zinc-400">
+                      {finding.cwe}
+                    </span>
+                  </>
                 ) : null}
-                <span className="rounded-md border border-white/[0.06] bg-[#08090A] px-2 py-0.5 text-[11px] text-[#8A8F98]">
-                  {categoryLabel}
+                <span aria-hidden="true" className="text-zinc-600">
+                  ·
                 </span>
+                <span className="text-zinc-500">{categoryLabel}</span>
               </div>
 
               {showLineBadge ? (
-                <span className="rounded-md border border-white/[0.08] bg-[#15171A] px-2 py-0.5 font-mono text-[11px] tabular-nums text-[#F7F8F8]/80">
+                <span className="font-mono text-[11px] tabular-nums text-zinc-400">
                   L{finding.line_range.start}
                   {finding.line_range.end !== finding.line_range.start
                     ? `–${finding.line_range.end}`

@@ -138,9 +138,9 @@ export function SecurityWorkbench({
   return (
     <section className="space-y-3">
       {showCategoryTabs || showSeverityFilters ? (
-        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-2 border-b border-white/[0.06] sm:flex-row sm:items-center sm:justify-between">
           {showCategoryTabs ? (
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-4">
               {visibleCategoryTabs.map((tab) => {
                 const isSelected = categoryFilter === tab.id;
                 return (
@@ -148,14 +148,18 @@ export function SecurityWorkbench({
                     key={tab.id}
                     type="button"
                     onClick={() => onCategoryChange(tab.id)}
-                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors duration-150 ${
+                    className={`-mb-px inline-flex items-center gap-1.5 border-b-2 pb-2 text-xs font-medium transition-colors duration-150 ${
                       isSelected
-                        ? "border-white/[0.16] bg-[#15171A] text-[#F7F8F8]"
-                        : "border-white/[0.06] bg-[#0F1012] text-[#8A8F98] hover:border-white/[0.14] hover:text-[#F7F8F8]"
+                        ? "border-[#F7F8F8] text-[#F7F8F8]"
+                        : "border-transparent text-zinc-400 hover:text-[#F7F8F8]"
                     }`}
                   >
                     <span>{tab.label}</span>
-                    <span className="font-mono text-[10px] tabular-nums text-[#8A8F98]">
+                    <span
+                      className={`font-mono text-[10px] tabular-nums ${
+                        isSelected ? "text-zinc-300" : "text-zinc-500"
+                      }`}
+                    >
                       {categoryCounts[tab.id]}
                     </span>
                   </button>
@@ -167,7 +171,7 @@ export function SecurityWorkbench({
           )}
 
           {showSeverityFilters ? (
-            <div className="flex flex-wrap items-center gap-1">
+            <div className="flex flex-wrap items-center gap-3 pb-1.5 sm:pb-0">
               {visibleSeverityOptions.map((sev) => {
                 const isSelected = severityFilter === sev;
                 return (
@@ -175,10 +179,10 @@ export function SecurityWorkbench({
                     key={sev}
                     type="button"
                     onClick={() => onSeverityChange(sev)}
-                    className={`rounded-md border px-2 py-1 font-mono text-[10px] font-medium transition-colors duration-150 ${
+                    className={`-mb-px border-b-2 pb-2 font-mono text-[10px] font-medium tracking-wide transition-colors duration-150 ${
                       isSelected
-                        ? "border-[#5E6AD2]/60 bg-[#5E6AD2]/15 text-[#F7F8F8]"
-                        : "border-white/[0.06] bg-[#0F1012] text-[#8A8F98] hover:border-white/[0.14] hover:text-[#F7F8F8]"
+                        ? "border-[#F7F8F8] text-[#F7F8F8]"
+                        : "border-transparent text-zinc-500 hover:text-zinc-300"
                     }`}
                   >
                     {sev}
