@@ -85,6 +85,94 @@ export function ScannerDashboard({ apiBaseUrl }: ScannerDashboardProps) {
     };
   }, [closeActiveStream]);
 
+  useEffect(() => {
+    const rawScanId = new URLSearchParams(window.location.search)
+      .get("scan")
+      ?.trim();
+    if (!rawScanId || !/^[A-Za-z0-9_-]{1,64}$/.test(rawScanId)) {
+      return;
+    }
+
+    const controller = new AbortController();
+    let cancelled = false;
+
+    async function loadDeepLinkedScan(scanId: string) {
+      setErrorMessage(null);
+      setIsSampleReport(false);
+      try {
+        const res = await fetch(
+          `${apiBaseUrl}/api/scans/${encodeURIComponent(scanId)}`,
+          { cache: "no-store", signal: controller.signal }
+        );
+        if (cancelled) return;
+
+        if (!res.ok) {
+          setErrorMessage(
+            res.status === 404
+              ? "Scan report not found or expired."
+              : `Unable to load scan report (HTTP ${res.status}).`
+          );
+          return;
+        }
+
+        const payload = (await res.json()) as {
+          status?: string;
+          error?: string;
+          report?: ScanReport;
+        };
+        if (cancelled) return;
+
+        if (payload.report) {
+          const loaded = payload.report;
+          setReport(loaded);
+          setActiveFindingId(
+            loaded.security_audit.findings[0]?.finding_id ?? null
+          );
+          setCategoryFilter("all");
+          setSeverityFilter("ALL");
+          setActiveTab("security");
+
+          if (loaded.created_at && loaded.completed_at) {
+            const diff =
+              Date.parse(loaded.completed_at) - Date.parse(loaded.created_at);
+            if (!Number.isNaN(diff) && diff >= 0) {
+              setLatencyMs(diff);
+            }
+          }
+
+          if (
+            loaded.target.startsWith("https://github.com/") ||
+            loaded.target.startsWith("zip://")
+          ) {
+            setScanMode("repo");
+            if (loaded.target.startsWith("https://github.com/")) {
+              setRepoUrlInput(loaded.target);
+            }
+          } else {
+            setScanMode("url");
+            setUrlInput(loaded.target);
+          }
+        } else if (payload.status === "FAILED") {
+          setErrorMessage(payload.error || "This scan failed.");
+        }
+      } catch (err) {
+        if (
+          cancelled ||
+          (err instanceof DOMException && err.name === "AbortError")
+        ) {
+          return;
+        }
+        setErrorMessage("Unable to load the linked scan report.");
+      }
+    }
+
+    void loadDeepLinkedScan(rawScanId);
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [apiBaseUrl]);
+
   const filteredFindings = useMemo(() => {
     if (!report) return [];
     return report.security_audit.findings.filter((finding) => {
