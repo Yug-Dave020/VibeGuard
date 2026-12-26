@@ -11,6 +11,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
+import { GitHubRepoPicker } from "@/components/GitHubRepoPicker";
 import { OnboardingHero } from "@/components/OnboardingHero";
 import { SpotlightSurface } from "@/components/SpotlightSurface";
 
@@ -230,6 +231,17 @@ export function CommandBar({
           </form>
         </SpotlightSurface>
       </div>
+
+      {mode === "repo" ? (
+        <GitHubRepoPicker
+          selectedUrl={repoUrlInput}
+          disabled={isScanning}
+          onSelectRepo={(htmlUrl) => {
+            onSelectArchive(null);
+            onRepoUrlInputChange(htmlUrl);
+          }}
+        />
+      ) : null}
 
       <div className="mt-3 flex justify-center">
         <button

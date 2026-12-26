@@ -24,6 +24,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     GitHub({
       authorization: {
         params: {
+          // Add `repo` scope here if private repository listing/cloning is enabled later.
           scope: "read:user user:email",
         },
       },
